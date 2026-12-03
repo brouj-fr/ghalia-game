@@ -1,7 +1,7 @@
 /* «عالم الحوريات» in-game room (stage pixels: 1280x720) */
 .mmroom{position:absolute;inset:0;overflow:hidden;background:#1b6fc4;font-family:var(--v2-ui,'Tajawal',system-ui,sans-serif);-webkit-user-select:none;user-select:none}
 .mmcv{position:absolute;left:0;top:0;width:1280px;height:720px;display:block;touch-action:none}
-.mmtop{position:absolute;right:22px;top:118px;display:flex;flex-direction:column;gap:10px;direction:ltr;pointer-events:none;z-index:5}
+.mmtop{position:absolute;left:22px;top:150px;display:flex;flex-direction:column;gap:10px;direction:ltr;pointer-events:none;z-index:5}
 .mmchip{display:none;align-items:center;gap:6px;padding:10px 18px;border-radius:999px;background:rgba(10,40,90,.55);border:2px solid rgba(235,250,255,.65);color:#f4fdff;font:900 26px/1 var(--v2-ui,'Tajawal');box-shadow:0 6px 18px rgba(10,40,100,.3)}
 .mmroom[data-scene=swim] .mmchip,.mmroom[data-scene=kingdom] .mmchip{display:inline-flex}
 .mmchip.pop{animation:mmpop .35s ease-out}
@@ -26,3 +26,30 @@
 .mmdoor img{width:130px;height:auto;filter:drop-shadow(0 0 18px rgba(255,190,255,.95)) drop-shadow(0 6px 10px rgba(80,20,120,.4))}
 .mmdoor b{padding:6px 12px;border-radius:999px;background:linear-gradient(135deg,#ff78bd,#5fd0ff);color:#fff;font:900 18px/1 var(--v2-ui,'Tajawal');white-space:nowrap;box-shadow:0 4px 12px rgba(80,20,120,.35)}
 @keyframes mmfloat{50%{transform:translateY(-12px) rotate(-4deg)}}
+/* kingdom activities */
+.mmroom[data-scene=kingdom] .mmchip.mmprog{display:inline-flex}
+.mmprog{display:none!important}
+.mmroom[data-scene=kingdom] .mmprog{display:inline-flex!important}
+.mmroom:not([data-scene=swim]):not([data-scene=kingdom]) .mmchip{display:none}
+.mmback{display:none;position:absolute;left:24px;bottom:22px;z-index:7;appearance:none;border:0;cursor:pointer;padding:12px 22px;border-radius:999px;font:900 22px/1 var(--v2-ui,'Tajawal');color:#fff;background:rgba(20,60,130,.8);box-shadow:0 0 0 4px #fff9,0 8px 18px rgba(0,30,80,.35)}
+.mmroom[data-scene=crown] .mmback,.mmroom[data-scene=dance] .mmback,.mmroom[data-scene=race] .mmback,.mmroom[data-scene=memory] .mmback,.mmroom[data-scene=dress] .mmback{display:block}
+.mmui{position:absolute;inset:0;pointer-events:none;z-index:6}
+.mmui>*{pointer-events:auto}
+.mmpads{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);display:flex;gap:22px;direction:ltr}
+.mmpad{appearance:none;border:0;cursor:pointer;width:118px;height:118px;border-radius:30px;font-size:58px;line-height:1;background:linear-gradient(160deg,#ff8fcf,#7b6cff);box-shadow:0 10px 22px rgba(60,20,120,.45),0 0 0 5px #fffc;transition:transform .12s,filter .2s}
+.mmpad:active{transform:scale(.9)}
+.mmpad.off{filter:grayscale(.75) brightness(.8);pointer-events:none}
+.mmdress{position:absolute;right:26px;top:118px;width:560px;padding:18px 18px 16px;border-radius:30px;background:rgba(255,255,255,.9);box-shadow:0 12px 30px rgba(20,30,90,.35);display:flex;flex-direction:column;gap:12px;direction:rtl}
+.mmrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mmrow b{width:86px;font:900 24px/1 var(--v2-ui,'Tajawal');color:#7a2c64}
+.mmsw{appearance:none;border:0;cursor:pointer;min-width:62px;height:62px;padding:0 10px;border-radius:20px;background:#eef4ff;font:900 18px/1 var(--v2-ui,'Tajawal');color:#264f8f;box-shadow:0 0 0 3px #d9e4ff;display:flex;align-items:center;justify-content:center}
+.mmsw img{width:46px;height:46px;object-fit:contain}
+.mmsw.on{box-shadow:0 0 0 5px #ff5fa2,0 6px 14px rgba(255,95,162,.45);transform:scale(1.06)}
+.mmdone{appearance:none;border:0;cursor:pointer;align-self:center;margin-top:4px;padding:14px 36px;border-radius:999px;font:900 26px/1 var(--v2-ui,'Tajawal');color:#fff;background:linear-gradient(135deg,#ff6fb5,#ffb15e);box-shadow:0 8px 20px rgba(150,40,110,.4)}
+.mmreward{position:absolute;left:50%;top:50%;z-index:9;transform:translate(-50%,-50%) scale(.4);opacity:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px 46px;border-radius:36px;background:radial-gradient(circle at 50% 30%,#fff8d8,#ffd2ec);box-shadow:0 0 0 6px #fff,0 20px 50px rgba(120,30,90,.45);transition:all .45s cubic-bezier(.3,1.6,.5,1)}
+.mmreward.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.mmreward img{width:130px;height:auto;animation:mmspin 2.4s ease-in-out infinite}
+.mmreward b{font:900 36px/1.2 var(--v2-ui,'Tajawal');color:#8e1458;text-align:center;max-width:640px}
+.mmreward i{font:900 30px/1 var(--v2-ui,'Tajawal');color:#b07800;font-style:normal}
+.mmreward small{font:800 22px/1 var(--v2-ui,'Tajawal');color:#7a2c64}
+@keyframes mmspin{50%{transform:rotate(12deg) scale(1.08)}}

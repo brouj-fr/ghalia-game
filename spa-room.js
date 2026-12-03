@@ -52,7 +52,9 @@ var SFX={
 var STEPS=['scrub','sponge','shampoo','rinse','towel','bomb','bubbles','mask','cream','hair','perfume','nails'];
 var STATION_STEPS={tub:['scrub','sponge','shampoo','rinse','towel'],jac:['bomb','bubbles'],vanity:['mask','cream','hair','perfume'],nails:['nails']};
 var S;function reset(){S={steps:{},bathed:false,hair:'messy',scrubD:0,clean:[0,0,0,0,0],dirtGone:false,water:0,maskP:0,maskOn:false,cream:0,dry:0,brush:0,
-  nails:[],color:'#ff6fae',finale:false,introDone:false};for(var i=0;i<10;i++)S.nails.push({clean:false,paint:null});}
+  nails:[],color:'#ff5fa2',c2:'#8f7bff',slot:0,design:null,stkSel:null,mani:'soak1',hand:0,scrubP:0,handGlow:0,allPainted:false,
+  style:null,acc:null,finale:false,introDone:false};
+  for(var i=0;i<10;i++)S.nails.push({dirt:1,cut:1,hang:1,file:0,paint:null,stk:null,cured:false});}
 reset();
 function isDone(id){return !!S.steps[id];}
 function nDone(){return STEPS.filter(isDone).length;}
@@ -85,14 +87,41 @@ function khalaTalk(){khalaEls.forEach(function(c){if(c.isConnected)anim(c._in,'h
 /* ---------- toolbar (the game's own right-hand toolbar) ---------- */
 var tools=[],sel=null,V={},cur=null,root=null;
 function stageEl(){return document.getElementById('stage');}
-function setTools(list){tools=list||[];sel=null;var tb=document.getElementById('toolbar');tb.innerHTML='';
+/* Drag ghosts are tracked here. Every ghost always travels back to its own toolbar slot (or fades if the slot is gone),
+   and switching views sends every live ghost home, so no tool is ever left lying on the picture. */
+var ghosts=[],dragNow=null;
+function slotPt(b){if(!b||!b.isConnected)return null;var r=b.getBoundingClientRect();if(!r.width)return null;return A.toStage({clientX:r.left+r.width/2,clientY:r.top+r.height/2});}
+function mkGhost(t,sz){var g=el('div','sp-ghost',document.getElementById('dragl')||root);sz=sz||96;g._w=g._h=sz;g.style.width=g.style.height=sz+'px';
+  g.innerHTML=t.icon?'<img src="'+IMG+t.icon+'" alt="" draggable="false">':'<i class="sp-em">'+(t.emoji||'')+'</i>';ghosts.push(g);return g;}
+function placeGh(g,x,y){g._x=x;g._y=y;g.style.left=(x-g._w/2)+'px';g.style.top=(y-g._h/2)+'px';}
+function homeGhost(g,b,delay){if(!g||g._home)return;g._home=1;ghosts=ghosts.filter(function(x){return x!==g;});
+  var to=slotPt(b),fx0=g._x||0,fy0=g._y||0;
+  if(!to){var a0=g.animate([{opacity:1},{opacity:0}],{duration:200});a0.onfinish=function(){g.remove();};return;}
+  var dx=to.x-fx0,dy=to.y-fy0,dist=Math.hypot(dx,dy),dur=Math.min(650,260+dist*.45);
+  var an=g.animate([{transform:'translate(0,0) scale(1) rotate(0)'},{transform:'translate('+dx*.5+'px,'+(dy*.5-Math.min(120,dist*.25))+'px) scale(.95) rotate(-12deg)'},{transform:'translate('+dx+'px,'+dy+'px) scale(.62) rotate(0)'}],
+    {duration:dur,delay:delay||0,easing:'cubic-bezier(.45,.05,.4,1)',fill:'forwards'});
+  an.onfinish=function(){g.remove();if(b&&b.isConnected){b.animate([{transform:'scale(1)'},{transform:'scale(1.18)'},{transform:'scale(.94)'},{transform:'scale(1)'}],{duration:320});}};}
+function homeAll(){if(dragNow){dragNow.cancel();}ghosts.slice().forEach(function(g){homeGhost(g,g._btn);});}
+function setTools(list){homeAll();tools=list||[];sel=null;var tb=document.getElementById('toolbar');tb.innerHTML='';
   stageEl().classList.toggle('notools',!tools.length);tb.classList.toggle('many',tools.length>6);
   tools.forEach(function(t){var b=el('div','tool',tb);b.dataset.id=t.id;b.innerHTML=(t.icon?'<img src="'+IMG+t.icon+'" alt="" draggable="false">':'<i class="sp-em">'+t.emoji+'</i>')+'<span>'+t.ar+'</span>';t.btn=b;
-    A.drag(b,{start:function(p){ac();SFX.pick();if(t.tap)return {tapTool:true};var g=A.mkGhost(t.icon?'<img src="'+IMG+t.icon+'" alt="" style="width:100%;height:100%;object-fit:contain">':'',96,96);A.placeG(g,p);return {g:g,lp:null};},
-      move:function(c,p){if(c.tapTool)return;A.placeG(c.g,p);var q=A.hp(p);if(applyMove(t,q,c.lp))c.lp=q;else c.lp=null;},
-      end:function(c,p,tap){if(c.tapTool){if(tap)t.tap();return;}var q=A.hp(p);
-        if(tap){c.g.remove();sel=t;tools.forEach(function(x){if(x.btn)x.btn.classList.toggle('sel',x===sel);});A.wiggle(b);say(t.tipAr||'اسحبي على غالية 👆',t.tipEn||'Now rub it on Ghalia.');return;}
-        if(t.drop&&applyDrop(t,q))A.shrink(c.g);else A.flyBack(c.g,b);}});});
+    b.addEventListener('pointerdown',function(e){if(e.button>0)return;e.preventDefault();e.stopPropagation();ac();SFX.pick();
+      if(dragNow)dragNow.cancel();
+      var gy=(e.pointerType==='touch'||e.pointerType==='pen')?40:0,p0=A.toStage(e),moved=false,lp=null,id=e.pointerId,g=null;
+      if(!t.tap){g=mkGhost(t,t.big||96);g._btn=b;placeGh(g,p0.x,p0.y-gy);}
+      function hp(p){return {x:p.x,y:p.y-gy};}
+      function mv(ev){if(ev.pointerId!==id)return;var p=A.toStage(ev);if(Math.abs(p.x-p0.x)+Math.abs(p.y-p0.y)>10)moved=true;if(!g)return;ev.preventDefault();
+        var q=hp(p);placeGh(g,q.x,q.y);if(applyMove(t,q,lp))lp=q;else lp=null;if(t.over)t.over(q,g);}
+      function stop(){removeEventListener('pointermove',mv,true);removeEventListener('pointerup',up,true);removeEventListener('pointercancel',cancel,true);dragNow=null;}
+      function cancel(){stop();if(g){if(t.release)t.release();homeGhost(g,b);}}
+      function up(ev){if(ev.pointerId!==id)return;stop();
+        if(t.tap){if(!moved)t.tap();return;}
+        var q=hp(A.toStage(ev));if(t.release)t.release();
+        if(!moved){homeGhost(g,b);sel=t;tools.forEach(function(x){if(x.btn)x.btn.classList.toggle('sel',x===sel);});A.wiggle(b);if(t.onSel)t.onSel();else say(t.tipAr||'اسحبي على غالية 👆',t.tipEn||'Now rub it on Ghalia.');return;}
+        if(t.drop&&applyDrop(t,q)){g.animate([{transform:'scale(1)'},{transform:'scale(1.25) rotate(-8deg)'},{transform:'scale(1)'}],{duration:300});homeGhost(g,b,320);}
+        else homeGhost(g,b);}
+      dragNow={cancel:cancel};
+      addEventListener('pointermove',mv,true);addEventListener('pointerup',up,true);addEventListener('pointercancel',cancel,true);});});
   refreshTray();}
 function refreshTray(){var next=null;tools.forEach(function(t){if(!t.btn)return;var d=t.station?stationDone(t.station):(t.step&&isDone(t.step));t.btn.classList.toggle('sp-done',!!d);t.btn.classList.remove('hint');
     if(!next&&(t.step||t.station)&&!d&&(!t.ready||t.ready()))next=t;});if(next&&next.btn)next.btn.classList.add('hint');}
@@ -101,7 +130,7 @@ function applyMove(t,p,lp){if(!t.zone||!t.zone(p))return false;var d=lp?Math.hyp
 function applyDrop(t,p){if(!t.zone||!t.zone(p))return false;var blk=t.need&&t.need();if(blk){hint(blk[0],blk[1],t.id);return true;}t.drop(p);return true;}
 
 /* ---------- views inside the room ---------- */
-function go(name){if(cur&&V[cur].leave)V[cur].leave();if(cur)V[cur].root.classList.remove('on');cur=name;sel=null;V[name].root.classList.add('on');
+function go(name){homeAll();if(cur&&V[cur].leave)V[cur].leave();if(cur)V[cur].root.classList.remove('on');cur=name;sel=null;V[name].root.classList.add('on');
   backBtn.style.display=name==='room'?'none':'block';setTools(name==='room'?(S.finale?[]:V.room.stTools):(V[name].tools||[]));V[name].layout();if(V[name].enter)V[name].enter();}
 var backBtn;
 
@@ -163,7 +192,11 @@ function buildRoom(){
     anim(G.in,'jump');khalaCheer(5000);SFX.tada();confetti(fx);sparkles(fx,G.x*W,(G.y-.25)*H,24,220);
     say('غالية صارت تلمع! أحلى بنت بالدنيا 💗','Ta-da! You look beautiful, Ghalia! Clean, fresh and sparkly!');
     later(function(){say('شكراً خالتي! أحبج 💗','Thank you, Auntie! I love you!');anim(G.in,'jump');},4300);
-    var b=el('div','sp-banner',Rv.root,'غالية صارت تلمع ✨<button>من جديد 🔄</button>');later(function(){b.classList.add('on');},300);
+    var pt='';if(S.style){pt='<div class="sp-portrait"><div class="pin"><img src="'+IMG+'h-'+S.style+'.webp" alt="">'+(S.acc?'<img class="pa" alt="">':'')+'</div></div>';}
+    var nl='<div class="sp-fnails">'+S.nails.slice(5).map(function(n){var p=n.paint,bgc=!p?'#f6d3c2':p.t==='solid'?p.a:p.t==='sombre'?'linear-gradient(0deg,'+p.a+'55,'+p.a+')':'linear-gradient(0deg,'+p.a+' 30%,'+p.b+' 72%)';
+      return '<i style="background:'+bgc+'">'+(n.stk?'✦':'')+'</i>';}).join('')+'</div>';
+    var b=el('div','sp-banner sp-fin',Rv.root,pt+'غالية صارت تلمع ✨'+nl+'<button>من جديد 🔄</button>');
+    if(S.style&&S.acc){var pa=b.querySelector('.pa');placeAcc(pa,S.style,S.acc);}later(function(){b.classList.add('on');},300);
     b.querySelector('button').addEventListener('pointerdown',function(e){e.stopPropagation();reset();A.openRoom('spa');});}
 }
 
@@ -273,20 +306,70 @@ function buildBath(kind){
 }
 
 /* ===== VANITY VIEW ===== */
+/* ===== hairstyles + accessories (vanity) ===== */
+var HAIR_STYLES=[{k:'braid',ar:'ضفيرة جانبية',en:'a side braid'},{k:'twobraids',ar:'ضفيرتين',en:'two braids'},{k:'pony',ar:'ذيل حصان',en:'a high ponytail'},{k:'bun',ar:'كعكة',en:'a top bun'},
+  {k:'space',ar:'كعكتين',en:'space buns'},{k:'halfup',ar:'نص مرفوع',en:'half up, half down'},{k:'french',ar:'ضفيرة فرنسية',en:'a French braid'},{k:'fluffy',ar:'شعر مفتوح',en:'loose waves'}];
+var ACCS=[{k:'bow',ar:'فيونكة',en:'a bow'},{k:'stars',ar:'نجوم',en:'star clips'},{k:'pearl',ar:'لؤلؤ',en:'a pearl clip'},{k:'flower',ar:'وردة',en:'a flower clip'},
+  {k:'headband',ar:'طوق',en:'a headband'},{k:'tiara',ar:'تاج',en:'a tiara'},{k:'heart',ar:'قلب',en:'a heart clip'},{k:'butterfly',ar:'فراشة',en:'a butterfly clip'}];
+/* where each accessory sits on the bust (fractions of the bust box): x, y (centre), width, rotation */
+function accPos(style,acc){var clip=['stars','pearl','flower','heart','butterfly'].indexOf(acc)>=0,left=style==='pony'||style==='braid';
+  if(clip)return left?[.31,.2,.15,24]:[.69,.2,.15,-24];
+  if(acc==='bow'){if(style==='bun')return [.5,.115,.2,0];if(style==='pony')return [.6,.075,.2,10];if(style==='halfup')return [.55,.075,.22,0];if(style==='space')return [.5,.075,.18,0];return [.66,.1,.22,14];}
+  if(acc==='headband')return [.5,.2,.5,0];
+  if(acc==='tiara')return [.5,.075,.3,0];return [.66,.2,.15,0];}
+function placeAcc(e,style,acc){var q=accPos(style,acc);e.src=IMG+'a-'+acc+'.webp';e.style.left=(q[0]-q[2]/2)*100+'%';e.style.width=q[2]*100+'%';e.style.height='auto';
+  e.style.top=q[1]*100+'%';e.style.transform='translateY(-50%) rotate('+q[3]+'deg)';}
+function strandSvg(){var P=[[27,16],[24,24],[22,33],[22,42],[24,52],[73,16],[76,24],[78,33],[78,42],[76,52],[40,6],[60,6]],o='';
+  P.forEach(function(q,i){var side=q[0]<50?-1:1,len=9+(i%3)*3,x=q[0],y=q[1],c=side*len;if(i>=10){side=i===10?-1:1;c=side*7;}
+    o+='<g style="transform-origin:'+x+'px '+y+'px;animation-delay:-'+(i*37%200)+'ms"><path d="M'+x+' '+y+' q '+(c*.5)+' '+(-2)+' '+c+' '+(1.5+(i%2)*2)+' q '+(c*.3)+' 1.5 '+(c*.5)+' 4" fill="none" stroke="#2b160c" stroke-width="1.1" stroke-linecap="round"/>'+
+      '<path d="M'+x+' '+(y+1.5)+' q '+(c*.45)+' -1 '+(c*.85)+' 2.5" fill="none" stroke="#4a2a18" stroke-width=".8" stroke-linecap="round"/></g>';});
+  return '<svg viewBox="0 0 100 100" preserveAspectRatio="none">'+o+'</svg>';}
+function airStream(fx,p,c){var dx=c.x-p.x,dy=c.y-p.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d,ang=Math.atan2(dy,dx)*180/Math.PI;
+  for(var k=0;k<3;k++){var e=el('div','sp-air',fx,'<svg viewBox="0 0 120 20"><path d="M0 10 q 15 -9 30 0 t 30 0 t 30 0 t 30 0" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="2.6" stroke-linecap="round"/></svg>');
+    var off=(k-1)*22,sx=p.x-uy*off,sy=p.y+ux*off,L=Math.min(d+40,260);e.style.left=sx+'px';e.style.top=sy+'px';
+    var a=e.animate([{transform:'translate(0,-50%) rotate('+ang+'deg) scaleX(.4)',opacity:0},{transform:'translate('+(ux*L*.4)+'px,calc(-50% + '+(uy*L*.4)+'px)) rotate('+ang+'deg) scaleX(1)',opacity:.95,offset:.35},
+      {transform:'translate('+(ux*L)+'px,calc(-50% + '+(uy*L)+'px)) rotate('+ang+'deg) scaleX(1.1)',opacity:0}],{duration:520,delay:k*60,easing:'ease-out',fill:'both'});a.onfinish=function(){this.effect.target.remove();};}}
+function buildPicker(parent){var P={open:false,onPick:null,onDone:null};
+  var box1=el('div','sp-hpick',parent),box2=el('div','sp-apick',parent);
+  box1.innerHTML='<div class="ttl">اختاري التسريحة 💇‍♀️</div><div class="grid">'+HAIR_STYLES.map(function(h){return '<b data-k="'+h.k+'"><img src="'+IMG+'th-'+h.k+'.webp" alt=""><span>'+h.ar+'</span></b>';}).join('')+'</div><button class="ok">✓ تم</button>';
+  box2.innerHTML='<b data-k="" class="none">🚫</b>'+ACCS.map(function(a){return '<b data-k="'+a.k+'"><img src="'+IMG+'a-'+a.k+'.webp" alt=""></b>';}).join('');
+  function sync(){[].forEach.call(box1.querySelectorAll('.grid b'),function(b){b.classList.toggle('sel',b.dataset.k===S.style);});[].forEach.call(box2.children,function(b){b.classList.toggle('sel',(b.dataset.k||null)===(S.acc||null));});
+    box1.querySelector('.ok').classList.toggle('on',!!S.style);box2.classList.toggle('dim',!S.style);}
+  [].forEach.call(box1.querySelectorAll('.grid b'),function(b){b.addEventListener('pointerdown',function(e){e.stopPropagation();ac();SFX.pop();S.style=b.dataset.k;sync();
+    var h=HAIR_STYLES.filter(function(x){return x.k===S.style;})[0];say('تسريحة '+h.ar+' 😍','Ooh, '+h.en+'! So pretty!');if(P.onPick)P.onPick();});});
+  [].forEach.call(box2.children,function(b){b.addEventListener('pointerdown',function(e){e.stopPropagation();ac();if(!S.style){hint('اختاري التسريحة أول 💇‍♀️','Pick a hairstyle first!','acc');return;}SFX.pick();S.acc=b.dataset.k||null;sync();
+    if(S.acc){var a=ACCS.filter(function(x){return x.k===S.acc;})[0];say(a.ar+' 💗','Adding '+a.en+'!');}if(P.onPick)P.onPick();});});
+  box1.querySelector('.ok').addEventListener('pointerdown',function(e){e.stopPropagation();if(!S.style){hint('اختاري التسريحة أول 💇‍♀️','Pick a hairstyle first!','ok');return;}SFX.chime();P.hide();if(P.onDone)P.onDone();});
+  P.show=function(){P.open=true;sync();box1.classList.add('on');box2.classList.add('on');};
+  P.hide=function(){P.open=false;box1.classList.remove('on');box2.classList.remove('on');};
+  return P;}
+
 function buildVanity(){
   var Vv={root:el('div','sp-view',root)};V.vanity=Vv;
   var bg=img('img/bg-makeup.jpg','sp-bg',Vv.root);cover(bg,1024,576,.5,.6);var KH=khalaEl(Vv.root);
   var G=el('div','sp-chr idle',Vv.root),gi=el('div','in',G);
-  var L={wet:img(IMG+'van-wet.webp','',gi),mask:img(IMG+'van-mask.webp','',gi),sty:img(IMG+'van-styled.webp','',gi)};
-  var gl=el('div','sp-glow',gi),gr=el('div','sp-glow',gi),shine=el('div','sp-shine',gi);shine.style.setProperty('--m','url('+IMG+'van-styled.webp)');
+  var L={wet:img(IMG+'v-wet.webp','',gi),fluffy:img(IMG+'h-fluffy.webp','sp-fluffy',gi),sty:{}};
+  HAIR_STYLES.forEach(function(h){L.sty[h.k]=img(IMG+'h-'+h.k+'.webp','',gi);L.sty[h.k].style.opacity=0;});L.mask=img(IMG+'v-mask.webp','',gi);
+  var accEl=img(IMG+'a-bow.webp','sp-acc',gi);accEl.style.opacity=0;
+  var strands=el('div','sp-strands',gi);strands.innerHTML=strandSvg();
+  var gl=el('div','sp-glow',gi),gr=el('div','sp-glow',gi),shine=el('div','sp-shine',gi);shine.style.setProperty('--m','url('+IMG+'h-fluffy.webp)');
+  var picker=buildPicker(Vv.root);
   var fx=el('div','sp-fx',Vv.root);Vv.G=G;
-  Vv.layout=function(){var h=610,w=h*485/720;box(G,CX-w/2,H-h,w,h);[gl,gr].forEach(function(g,i){var s=w*.2;box(g,(i?.64:.36)*w-s/2,.385*h-s/2,s,s);});
+  Vv.layout=function(){var h=610,w=h*523/720;box(G,CX-w/2,H-h,w,h);[gl,gr].forEach(function(g,i){var s=w*.2;box(g,(i?.64:.36)*w-s/2,.385*h-s/2,s,s);});
     var kh=600,kw=kh*208/760;box(KH,1125-kw,H-kh-6,kw,kh);show();};
-  function show(){var m=S.maskP;L.mask.style.opacity=m;L.sty.style.opacity=m>0?0:Math.min(1,S.dry);gl.style.opacity=gr.style.opacity=m>0?0:S.cream*.9;}
-  Vv.enter=function(){later(function(){if(cur==='vanity')nextHint();},450);};
+  function show(){var m=S.maskP;L.mask.style.opacity=m;L.wet.style.opacity=m>=1?0:1;var d=Math.min(1,S.dry);
+    L.fluffy.style.opacity=(m>0||S.style)?0:d;L.fluffy.style.transform='scale('+(0.95+0.07*d)+')';
+    HAIR_STYLES.forEach(function(h){L.sty[h.k].style.opacity=(m>0||S.style!==h.k)?0:1;});
+    if(S.style&&S.acc&&!(m>0)){placeAcc(accEl,S.style,S.acc);accEl.style.opacity=1;}else accEl.style.opacity=0;
+    shine.style.setProperty('--m','url('+IMG+(S.style?'h-'+S.style:'h-fluffy')+'.webp)');gl.style.opacity=gr.style.opacity=m>0?0:S.cream*.6;}
+  Vv.show=show;
+  Vv.enter=function(){show();if(S.brush>700&&!isDone('hair'))picker.show();later(function(){if(cur==='vanity')nextHint();},450);};
+  Vv.leave=function(){picker.hide();strands.classList.remove('blow');strands.style.opacity=0;};
+  picker.onPick=function(){show();var c=at(.5,.15);sparkles(fx,c.x,c.y,16,170);anim(gi,'hop');SFX.sparkle();};
+  picker.onDone=function(){if(done('hair')){khalaCheer();anim(gi,'jump');var c=at(.6,.15);sparkles(fx,c.x,c.y,20,180);say('تسريحة تجنن! 💗','What a beautiful hairstyle!');later(function(){if(cur==='vanity')nextHint();},2800);}};
   function nextHint(){if(!isDone('mask'))say(S.maskOn?'امسحي الماسك بالليفة 🧽':'حطي الماسك على وجهها 🥣',S.maskOn?'Now wipe off the mask with the sponge.':'Let’s put on a face mask.');
     else if(!isDone('cream'))say('حطي كريم الوجه ✨','Now smooth on some face cream.');
-    else if(!isDone('hair'))say(S.dry<1?'نشفي شعرها بالسشوار 💨':'سرحي شعرها بالفرشاة',S.dry<1?'Dry her hair with the hair dryer.':'Now brush her hair.');
+    else if(!isDone('hair'))say(S.dry<1?'نشفي شعرها بالسشوار 💨':(S.brush>700?'اختاري التسريحة 💇‍♀️':'سرحي شعرها بالفرشاة'),S.dry<1?'Dry her hair with the hair dryer.':(S.brush>700?'Choose a hairstyle.':'Now brush her hair.'));
     else if(!isDone('perfume'))say('آخر شي: العطر 🌸','Last thing: a little perfume!');}
   function n(p){return norm(G,p);}
   function inG(p){var q=n(p);return q.x>0&&q.x<1&&q.y>0&&q.y<1;}
@@ -306,13 +389,17 @@ function buildVanity(){
       rub:function(p,d){S.cream=Math.min(1,S.cream+d/700);dab(p,'rgba(255,255,255,.95)');SFX.foam();show();
         if(S.cream>=1&&done('cream')){khalaCheer();[.36,.64].forEach(function(x){var c=at(x,.385);sparkles(fx,c.x,c.y,8,90);});SFX.sparkle();anim(gi,'jump');
           say('كريم الوجه يخلي بشرتج تلمع ✨','Face cream makes your skin glow!');later(function(){if(cur==='vanity')nextHint();},2800);}}},
-    {id:'dryer',icon:'i-dryer.webp',ar:'سشوار',zone:hair,ready:function(){return isDone('cream');},tipAr:'حركي السشوار على شعرها',tipEn:'Move the dryer over her hair.',
+    {id:'dryer',icon:'i-dryer.webp',ar:'سشوار',zone:inG,big:110,ready:function(){return isDone('cream');},tipAr:'حركي السشوار حول شعرها',tipEn:'Move the dryer around her hair.',
       need:function(){return S.maskOn?['امسحي الماسك أول 🧽','Wipe off the mask first!']:(S.dry>=1?['شعرها نشف! سرحيه بالفرشاة','Her hair is dry! Now use the brush.']:null);},
-      rub:function(p,d){S.dry=Math.min(1,S.dry+d/1100);SFX.blow();show();if(thr('air',120))for(var i=0;i<3;i++)particle(fx,p.x,p.y,{html:'〰',css:'color:rgba(255,255,255,.95);font-size:30px;width:auto;height:auto',dx:rnd(-60,60),dy:rnd(-70,-20),dur:600});
-        if(S.dry>=1&&thr('dryok',5000)){SFX.sparkle();anim(gi,'hop');say('الحين سرحي شعرها بالفرشاة','Now brush her hair.');refreshTray();}}},
-    {id:'brush',step:'hair',icon:'i-brush.webp',ar:'فرشاة',zone:hair,ready:function(){return S.dry>=1;},tipAr:'سرحي شعرها',tipEn:'Brush her hair.',need:function(){return S.dry>=1?null:['نشفي الشعر بالسشوار أول 💨','Dry her hair with the dryer first!'];},
+      rub:function(p,d){S.dry=Math.min(1,S.dry+d/1400);SFX.blow();show();
+        /* air flows from the dryer towards her head; loose strands flutter away from the dryer */
+        var c=at(.5,.3),dir=p.x<c.x?1:-1;strands.style.setProperty('--dir',dir);strands.classList.add('blow');strands.style.opacity=Math.max(.35,1-S.dry*.5);
+        if(thr('air',70))airStream(fx,p,c);
+        if(S.dry>=1&&thr('dryok',5000)){SFX.sparkle();anim(gi,'hop');var c2=at(.5,.12);sparkles(fx,c2.x,c2.y,14,180);say('واو شعرها صار منفوش وناعم! الحين سرحيه بالفرشاة','Wow, her hair is so fluffy! Now brush it.');refreshTray();}},
+      release:function(){strands.classList.remove('blow');strands.style.opacity=0;}},
+    {id:'brush',step:'hair',icon:'i-brush.webp',ar:'فرشاة',zone:hair,ready:function(){return S.dry>=1;},onSel:function(){if(S.dry>=1&&(S.brush>700||isDone('hair'))){picker.show();say('اختاري التسريحة 💇‍♀️','Choose a hairstyle.');}else say('سرحي شعرها','Brush her hair.');},tipAr:'سرحي شعرها',tipEn:'Brush her hair.',need:function(){return S.dry>=1?null:['نشفي الشعر بالسشوار أول 💨','Dry her hair with the dryer first!'];},
       rub:function(p,d){S.brush+=d;if(thr('br',600)){shine.classList.remove('go');void shine.offsetWidth;shine.classList.add('go');}SFX.scrub();
-        if(S.brush>700&&done('hair')){khalaCheer();var c=at(.75,.2);sparkles(fx,c.x,c.y,18,160);anim(gi,'jump');say('تسريحة تجنن! 💗','What a beautiful hairstyle!');later(function(){if(cur==='vanity')nextHint();},2800);}}},
+        if(S.brush>700&&!picker.open&&!isDone('hair')){khalaCheer();var c=at(.75,.2);sparkles(fx,c.x,c.y,18,160);anim(gi,'hop');picker.show();say('شعرج صار حرير! اختاري التسريحة اللي تبينها 💇‍♀️','Your hair is silky smooth! Now choose a hairstyle.');}}},
     {id:'perfume',step:'perfume',icon:'i-perfume.webp',ar:'عطر',zone:inG,ready:function(){return isDone('hair');},tipAr:'اسحبي العطر على غالية',tipEn:'Drag the perfume onto Ghalia.',drop:function(p){SFX.spray();
         for(var i=0;i<26;i++)particle(fx,p.x,p.y,{size:rnd(20,44),bg:'radial-gradient(circle,rgba(255,200,230,.85),rgba(255,200,230,0) 70%)',css:'border-radius:50%',dx:rnd(-160,160),dy:rnd(-160,40),s0:.3,s1:1.6,dur:rnd(900,1500)});
         for(var j=0;j<10;j++)particle(fx,p.x,p.y,{html:['🌸','💗','✨','🌷'][j%4],css:'font-size:30px;width:auto;height:auto',dx:rnd(-140,140),dy:-rnd(80,220),dur:rnd(1200,1800),delay:j*60});
@@ -321,52 +408,197 @@ function buildVanity(){
         else say('ممم ريحة حلوة 🌸','Mmm, so nice!');}}];
 }
 
-/* ===== NAILS VIEW ===== */
+/* ===== NAILS VIEW: a real little manicure salon =====
+   soak → push cuticles → trim the sides → file → soak again → hand scrub & massage → choose a design
+   (one colour / stickers / sombré / ombré) → paint each nail → dry under the UV lamp. */
+var MANI=['soak1','push','nip','file','soak2','scrub','choose','paint','uv','done'];
+var NAIL_COLORS=['#ff5fa2','#e8326b','#ff8a65','#ffd34f','#7be3a3','#5ccfe6','#8f7bff','#c06cf0','#ffffff','#2b2b3a'];
+var NAIL_STK=['heart','star','flower','dots','spark'];
 function buildNails(){
   var Nv={root:el('div','sp-view',root)};V.nails=Nv;
   var bg=img('img/bg-nails.jpg','sp-bg',Nv.root);cover(bg,1024,576,.5,.75);var KH=khalaEl(Nv.root);
-  var wrap=el('div','sp-hands',Nv.root),pal=el('div','sp-pal',Nv.root),fx=el('div','sp-fx',Nv.root);
-  var SK='#e9a878',SKD='#c9825a',OL='#6b3f2a';
-  function hand(cx,mir){var f=[[-57,112,30],[-19,128,32],[19,120,31],[55,96,28]];var s='<g transform="translate('+cx+',0) scale('+mir+',1)">';
-    s+='<path d="M-82 175 Q-86 300 -60 330 L60 330 Q86 300 82 175 Z" fill="'+SK+'" stroke="'+OL+'" stroke-width="4"/>';
-    s+='<g transform="rotate(-38 -78 215)"><rect x="-96" y="140" width="34" height="96" rx="17" fill="'+SK+'" stroke="'+OL+'" stroke-width="4"/></g>';
-    f.forEach(function(q){s+='<rect x="'+(q[0]-q[2]/2)+'" y="'+(185-q[1])+'" width="'+q[2]+'" height="'+(q[1]+30)+'" rx="'+(q[2]/2)+'" fill="'+SK+'" stroke="'+OL+'" stroke-width="4"/>';
-      s+='<path d="M'+(q[0]-q[2]/2+5)+' '+(205-q[1]*.35)+' q'+(q[2]/2-5)+' 6 '+(q[2]-10)+' 0" stroke="'+SKD+'" stroke-width="3" fill="none"/>';});
-    s+='<path d="M-82 175 Q0 160 82 175 L82 200 Q0 186 -82 200Z" fill="'+SK+'"/><path d="M-60 320 Q0 300 60 320" stroke="'+SKD+'" stroke-width="3" fill="none" opacity=".6"/></g>';
-    var nails=f.map(function(q){return [cx+mir*q[0],185-q[1]+20,q[2]*.38,q[2]*.5,0];});
-    var a=-38*Math.PI/180,ox=-78,oy=215,x0=-79-ox,y0=152-oy,rx=x0*Math.cos(a)-y0*Math.sin(a)+ox,ry=x0*Math.sin(a)+y0*Math.cos(a)+oy;nails.push([cx+mir*rx,ry+6,11,14,-38*mir]);
-    return {svg:s,nails:nails};}
-  var hL=hand(170,-1),hR=hand(430,1),NQ=hL.nails.concat(hR.nails);
-  wrap.innerHTML='<svg viewBox="0 0 600 340" width="100%" height="100%" style="overflow:visible">'+hL.svg+hR.svg+'<g class="nl"></g></svg>';
-  var NL=wrap.querySelector('.nl'),gs=[];
-  NQ.forEach(function(q,i){var g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('transform','translate('+q[0]+' '+q[1]+') rotate('+q[4]+')');
-    g.innerHTML='<ellipse class="nb" rx="'+q[2]+'" ry="'+q[3]+'" fill="#f4dcc8" stroke="'+OL+'" stroke-width="2.5"/>'+
-      '<path class="chip" d="M'+(-q[2]*.8)+' '+(q[3]*.1)+' l'+(q[2]*.5)+' -'+(q[3]*.5)+' l'+(q[2]*.4)+' '+(q[3]*.3)+' l'+(q[2]*.5)+' -'+(q[3]*.4)+' l'+(q[2]*.3)+' '+(q[3]*.9)+' Q0 '+(q[3]*.9)+' '+(-q[2]*.8)+' '+(q[3]*.1)+'Z" fill="#d84a5a" opacity="'+(i%3===1?0:.85)+'"/>'+
-      '<path class="dirt" d="M'+(-q[2]*.85)+' '+(-q[3]*.55)+' Q0 '+(-q[3]*1.2)+' '+(q[2]*.85)+' '+(-q[3]*.55)+' Q0 '+(-q[3]*.25)+' '+(-q[2]*.85)+' '+(-q[3]*.55)+'Z" fill="#7a5134"/>'+
-      '<ellipse class="hl" cx="'+(-q[2]*.35)+'" cy="'+(-q[3]*.2)+'" rx="'+(q[2]*.18)+'" ry="'+(q[3]*.35)+'" fill="#fff" opacity="0"/>';NL.appendChild(g);gs.push(g);});
-  function paintUi(i){var st=S.nails[i],g=gs[i];g.querySelector('.dirt').setAttribute('opacity',st.clean?0:1);if(st.clean)g.querySelector('.chip').setAttribute('opacity',0);
-    g.querySelector('.nb').setAttribute('fill',st.paint||(st.clean?'#ffe9e0':'#f4dcc8'));g.querySelector('.hl').setAttribute('opacity',st.paint?.75:(st.clean?.6:0));}
-  for(var i=0;i<10;i++)paintUi(i);
-  var COLORS=['#ff6fae','#ff8a65','#b48cff','#5ccfe6','#7be3a3','#ffd34f'],sw=[];
-  COLORS.forEach(function(c,i){var b=el('div','sp-sw',pal);b.style.background=c;b.dataset.c=c;sw.push(b);b.addEventListener('pointerdown',function(e){e.stopPropagation();ac();S.color=c;SFX.pick();
-    sw.forEach(function(x){x.classList.toggle('sel',x.dataset.c===S.color);});tools.forEach(function(t){if(t.id==='polish')sel=t;});
-    tools.forEach(function(x){if(x.btn)x.btn.classList.toggle('sel',x===sel);});if(cnt('clean')<10)hint('نظفي الأظافر أول 🧽','Clean the nails first!','pal');else say('اضغطي على الأظافر وصبغيها 💅','Now tap each nail to paint it.');});});
-  function syncSw(){sw.forEach(function(x){x.classList.toggle('sel',x.dataset.c===S.color);});}
-  Nv.layout=function(){var w=700,h=w*340/600;box(wrap,CX-w/2+40,H-h-30,w,h);box(pal,30,236,80,6*70);
-    var kh=560,kw=kh*208/760;box(KH,1125-kw,H-kh-40,kw,kh);syncSw();};
-  function nc(i){var r=rect(wrap),q=NQ[i];return {x:r.x+q[0]*r.w/600,y:r.y+q[1]*r.h/340};}
+  var FS=1.3,FW=1280,FH=720;   /* one hand at a time, close up (like a real salon) */                       /* hands art frame 1280×720, drawn at 85% */
+  var wrap=el('div','sp-hands',Nv.root);var handImg=img(IMG+'hands.webp','sp-handimg',wrap);
+  var foamL=el('div','sp-foamlayer',wrap);
+  /* nail beds measured on hands.webp: [x, y, rotation°, width, height] */
+  var NQ=[[189,190,-22,26,30],[288,106,-8,29,34],[388,79,0,30,37],[492,123,12,30,36],[598,349,52,33,39],
+          [681,348,-52,33,39],[786,122,-12,30,36],[890,79,0,30,37],[990,105,8,29,34],[1089,190,22,26,30]];
+  var NS='http://www.w3.org/2000/svg',OL='#9a5a3c';
+  var svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 1280 720');svg.setAttribute('class','sp-nailsvg');wrap.appendChild(svg);
+  var defs=document.createElementNS(NS,'defs');svg.appendChild(defs);
+  var water=el('div','sp-soak',Nv.root);var waterTxt=el('div','sp-soaktxt',water,'');
+  var uvGlow=el('div','sp-uvglow',Nv.root);
+  var fx=el('div','sp-fx',Nv.root);
+  var gs=[];
+  function starPath(r){var d='';for(var k=0;k<10;k++){var a=-Math.PI/2+k*Math.PI/5,rr=k%2?r*.45:r;d+=(k?'L':'M')+(Math.cos(a)*rr).toFixed(1)+' '+(Math.sin(a)*rr).toFixed(1);}return d+'Z';}
+  function stkSvg(kind,w){var r=w*.3;
+    if(kind==='heart')return '<path d="M0 '+(r*.9)+' C '+(-r*1.6)+' '+(-r*.2)+' '+(-r*.6)+' '+(-r*1.3)+' 0 '+(-r*.35)+' C '+(r*.6)+' '+(-r*1.3)+' '+(r*1.6)+' '+(-r*.2)+' 0 '+(r*.9)+'Z" fill="#ff3d7f" stroke="#fff" stroke-width="1.6"/>';
+    if(kind==='star')return '<path d="'+starPath(r*1.1)+'" fill="#ffd34f" stroke="#fff" stroke-width="1.4"/>';
+    if(kind==='flower'){var s='';for(var k=0;k<5;k++){var a=k*1.2566;s+='<circle cx="'+(Math.cos(a)*r*.6).toFixed(1)+'" cy="'+(Math.sin(a)*r*.6).toFixed(1)+'" r="'+(r*.5).toFixed(1)+'" fill="#fff"/>';}return s+'<circle r="'+(r*.38)+'" fill="#ffd34f"/>';}
+    if(kind==='dots')return '<circle cx="'+(-r*.7)+'" cy="'+(r*.4)+'" r="'+(r*.3)+'" fill="#fff"/><circle cx="0" cy="'+(-r*.3)+'" r="'+(r*.3)+'" fill="#fff"/><circle cx="'+(r*.7)+'" cy="'+(r*.4)+'" r="'+(r*.3)+'" fill="#fff"/>';
+    return '<path d="M0 '+(-r*1.2)+' Q '+(r*.18)+' '+(-r*.18)+' '+(r*1.2)+' 0 Q '+(r*.18)+' '+(r*.18)+' 0 '+(r*1.2)+' Q '+(-r*.18)+' '+(r*.18)+' '+(-r*1.2)+' 0 Q '+(-r*.18)+' '+(-r*.18)+' 0 '+(-r*1.2)+'Z" fill="#fff" stroke="#ffd1e6" stroke-width="1"/>';}
+  NQ.forEach(function(q,i){var w=q[3],h=q[4],g=document.createElementNS(NS,'g');g.setAttribute('transform','translate('+q[0]+' '+q[1]+') rotate('+q[2]+')');
+    var lg=document.createElementNS(NS,'linearGradient');lg.id='spng'+i;lg.setAttribute('x1','0');lg.setAttribute('y1','1');lg.setAttribute('x2','0');lg.setAttribute('y2','0');
+    lg.innerHTML='<stop offset="0"/><stop offset=".5"/><stop offset="1"/>';defs.appendChild(lg);
+    var cp=document.createElementNS(NS,'clipPath');cp.id='spnc'+i;cp.innerHTML='<rect x="'+(-w/2)+'" y="'+(-h/2-2)+'" width="'+w+'" height="'+(h+2)+'" rx="'+(w*.42)+'"/>';defs.appendChild(cp);
+    var t=-h/2,rx=w*.46;
+    g.innerHTML=
+      /* slightly long, uneven free edge with a chip (filed away later) */
+      '<path class="tipL" d="M'+(-w/2+1.5)+' '+(t+5)+' C'+(-w/2)+' '+(t-4)+' '+(-w*.25)+' '+(t-8)+' '+(-w*.08)+' '+(t-7)+' L'+(w*.02)+' '+(t-4)+' L'+(w*.12)+' '+(t-8.5)+' C'+(w*.32)+' '+(t-9)+' '+(w/2)+' '+(t-3)+' '+(w/2-1.5)+' '+(t+5)+' Q0 '+(t+1)+' '+(-w/2+1.5)+' '+(t+5)+'Z" fill="rgba(255,250,242,.93)" stroke="'+OL+'" stroke-width="1" stroke-linejoin="round"/>'+
+      '<path class="tipF" d="M'+(-w/2+1.5)+' '+(t+4)+' Q 0 '+(t-6)+' '+(w/2-1.5)+' '+(t+4)+'Z" fill="#fff8f2" stroke="'+OL+'" stroke-width="1.2" opacity="0"/>'+
+      '<rect class="paint" x="'+(-w/2+.8)+'" y="'+(t-1)+'" width="'+(w-1.6)+'" height="'+(h+1)+'" rx="'+rx+'" fill="none" opacity="0"/>'+
+      '<g class="stk" opacity="0"></g>'+
+      /* dirt under the tip + smudges (gone after soaking) */
+      '<g class="dirt"><path d="M'+(-w/2+3)+' '+(t+3.5)+' Q 0 '+(t+7)+' '+(w/2-3)+' '+(t+3.5)+' Q 0 '+(t+2)+' '+(-w/2+3)+' '+(t+3.5)+'Z" fill="#6b4630" opacity=".8"/>'+
+        '<ellipse cx="'+(w*.16)+'" cy="'+(h*.05)+'" rx="'+(w*.1)+'" ry="'+(h*.06)+'" fill="#8a6044" opacity=".35"/><ellipse cx="'+(-w*.18)+'" cy="'+(h*.18)+'" rx="'+(w*.07)+'" ry="'+(h*.045)+'" fill="#8a6044" opacity=".3"/></g>'+
+      /* overgrown, dry ragged cuticle skin creeping over the base of the nail */
+      '<g class="cut" clip-path="url(#spnc'+i+')"><path d="M'+(-w/2+1)+' '+(h/2+1)+' L'+(-w/2+1)+' '+(h*.3)+' Q'+(-w*.32)+' '+(h*.2)+' '+(-w*.2)+' '+(h*.3)+' Q'+(-w*.1)+' '+(h*.17)+' '+(w*.02)+' '+(h*.28)+' Q'+(w*.14)+' '+(h*.16)+' '+(w*.26)+' '+(h*.29)+' Q'+(w*.36)+' '+(h*.21)+' '+(w/2-1)+' '+(h*.3)+' L'+(w/2-1)+' '+(h/2+1)+'Z" fill="#f3d2bd" opacity=".95"/>'+
+        '<path d="M'+(-w/2+1)+' '+(h*.3)+' Q'+(-w*.32)+' '+(h*.2)+' '+(-w*.2)+' '+(h*.3)+' Q'+(-w*.1)+' '+(h*.17)+' '+(w*.02)+' '+(h*.28)+' Q'+(w*.14)+' '+(h*.16)+' '+(w*.26)+' '+(h*.29)+' Q'+(w*.36)+' '+(h*.21)+' '+(w/2-1)+' '+(h*.3)+'" fill="none" stroke="#fff" stroke-width="1.6" opacity=".9"/></g>'+
+      /* little lifted hangnails on the skin at the sides */
+      '<g class="hang"><path d="M'+(-w/2-1)+' '+(h*.15)+' q -4 -2 -6 -7" fill="none" stroke="#fff4ec" stroke-width="2.4" stroke-linecap="round"/><path d="M'+(-w/2-1)+' '+(h*.15)+' q -4 -2 -6 -7" fill="none" stroke="'+OL+'" stroke-width=".8" stroke-linecap="round"/>'+
+        '<path d="M'+(w/2+1)+' '+(-h*.02)+' q 4 -2 5 -8" fill="none" stroke="#fff4ec" stroke-width="2.4" stroke-linecap="round"/><path d="M'+(w/2+1)+' '+(-h*.02)+' q 4 -2 5 -8" fill="none" stroke="'+OL+'" stroke-width=".8" stroke-linecap="round"/></g>'+
+      '<ellipse class="wet" cx="'+(-w*.18)+'" cy="'+(-h*.08)+'" rx="'+(w*.14)+'" ry="'+(h*.3)+'" fill="#fff" opacity="0"/>'+
+      '<path class="gloss" d="M'+(-w*.28)+' '+(h*.3)+' Q'+(-w*.34)+' '+(-h*.2)+' '+(-w*.05)+' '+(-h*.36)+'" stroke="#fff" stroke-width="'+(w*.13)+'" stroke-linecap="round" fill="none" opacity="0"/>';
+    svg.appendChild(g);gs.push(g);});
+  function nc(i){var r=rect(wrap),q=NQ[i];return {x:r.x+q[0]*r.w/FW,y:r.y+q[1]*r.h/FH};}
+  function fr(fx0,fy0){var r=rect(wrap);return {x:r.x+fx0*r.w/FW,y:r.y+fy0*r.h/FH};}
   Nv.nc=nc;Nv.wrap=wrap;
-  function hitNail(p,rad){var best=-1,bd=rad||40;for(var i=0;i<10;i++){var c=nc(i),d=Math.hypot(c.x-p.x,c.y-p.y);if(d<bd){bd=d;best=i;}}return best;}
-  function inHands(p){var r=rect(wrap);return p.x>r.x-20&&p.x<r.x+r.w+20&&p.y>r.y-30&&p.y<r.y+r.h;}
-  function cnt(k){return S.nails.filter(function(n){return k==='clean'?n.clean:!!n.paint;}).length;}
-  function paint(i){if(i<0||!S.nails[i].clean||S.nails[i].paint===S.color)return;S.nails[i].paint=S.color;paintUi(i);var c=nc(i);SFX.pop();sparkles(fx,c.x,c.y,5,50);
-    if(cnt('paint')===10&&done('nails')){khalaCheer();SFX.sparkle();var r=rect(wrap);sparkles(fx,r.x+r.w/2,r.y+r.h*.3,30,r.w*.5);
-      say('أظافر تهبل! 💅✨','Gorgeous nails!');later(function(){if(cur==='nails')say('أحلى أظافر بالدنيا! 💅','The prettiest nails ever!');},2600);}}
-  Nv.tools=[{id:'nsponge',icon:'i-sponge.webp',ar:'تنظيف',zone:inHands,tipAr:'امسحي كل ظفر بالليفة',tipEn:'Wipe each nail clean.',rub:function(p){var i=hitNail(p,40);if(i>=0&&!S.nails[i].clean){S.nails[i].clean=true;paintUi(i);
-        var c=nc(i);bubblesUp(fx,c.x,c.y,20,3);SFX.foam();if(cnt('clean')===10){khalaCheer();say('نظيفة! الحين اختاري لون وصبغي كل ظفر 💅','All clean! Now pick a colour and paint each nail.');refreshTray();}}}},
-    {id:'polish',step:'nails',icon:'i-polish.webp',ar:'مناكير',zone:inHands,ready:function(){return cnt('clean')===10;},tipAr:'اختاري لون واضغطي على الأظافر',tipEn:'Pick a colour, then tap each nail.',
-      need:function(){return cnt('clean')===10?null:['نظفي الأظافر أول 🧽','Clean the nails first!'];},rub:function(p){paint(hitNail(p,40));},drop:function(p){paint(hitNail(p,60));}}];
-  Nv.enter=function(){later(function(){if(cur!=='nails')return;if(cnt('clean')<10)say('أظافرج مو مرتبة! نظفيها أول بالليفة 🧽','Your nails are messy! First clean them with the sponge.');else if(!isDone('nails'))say('اختاري لون وصبغي كل ظفر 💅','Pick a colour and paint each nail.');},450);};
+  function handIdx(h){return h?[5,6,7,8,9]:[0,1,2,3,4];}
+  function hitNail(p,rad){var best=-1,bd=rad||44;for(var i=S.hand*5;i<S.hand*5+5;i++){var c=nc(i),d=Math.hypot(c.x-p.x,c.y-p.y);if(d<bd){bd=d;best=i;}}return best;}
+  function inHands(p){var r=rect(wrap),x=(p.x-r.x)/r.w*FW,y=(p.y-r.y)/r.h*FH;return x>150&&x<1130&&y>30&&y<720;}
+  function N(i){return S.nails[i];}
+  function lighten(c,k){var n=parseInt(c.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;r=Math.round(r+(255-r)*k);g=Math.round(g+(255-g)*k);b=Math.round(b+(255-b)*k);return 'rgb('+r+','+g+','+b+')';}
+  function ui(i){var n=N(i),g=gs[i];
+    g.querySelector('.dirt').style.opacity=n.dirt;g.querySelector('.cut').style.opacity=n.cut;g.querySelector('.hang').style.opacity=n.hang?1:0;
+    g.querySelector('.tipL').style.opacity=1-n.file;g.querySelector('.tipF').style.opacity=n.file;
+    var pr=g.querySelector('.paint');if(n.paint){var st=document.getElementById('spng'+i).children;
+      if(n.paint.t==='solid'){pr.setAttribute('fill',n.paint.a);}else{var A0=n.paint.a,B0=n.paint.b;
+        if(n.paint.t==='sombre'){st[0].setAttribute('stop-color',lighten(A0,.6));st[1].setAttribute('stop-color',lighten(A0,.3));st[2].setAttribute('stop-color',A0);st[1].setAttribute('offset','.5');}
+        else{st[0].setAttribute('stop-color',A0);st[1].setAttribute('stop-color',lighten(A0,.0));st[1].setAttribute('offset','.32');st[2].setAttribute('stop-color',B0);st[2].setAttribute('offset','.72');}
+        pr.setAttribute('fill','url(#spng'+i+')');}
+      pr.setAttribute('stroke',OL);pr.setAttribute('stroke-width','1.2');pr.style.opacity=1;}else pr.style.opacity=0;
+    var sk=g.querySelector('.stk');if(n.stk){sk.innerHTML=stkSvg(n.stk,NQ[i][3]);sk.style.opacity=1;}else sk.style.opacity=0;
+    g.querySelector('.gloss').style.opacity=n.cured?.85:(n.paint?.35:0);}
+  function uiAll(){for(var i=0;i<10;i++)ui(i);handImg.style.filter=S.handGlow?'brightness(1.05) saturate(1.12) drop-shadow(0 0 14px rgba(255,220,235,.9))':'';}
+  function wetFlash(){gs.forEach(function(g){var w=g.querySelector('.wet');w.style.transition='none';w.style.opacity=.7;void w.getBoundingClientRect();w.style.transition='opacity 2.4s';w.style.opacity=0;});}
+  function stage(){return S.mani;}
+  function advance(to){S.mani=to;refreshTray();layoutPanels();later(function(){if(cur==='nails')guide();},1500);}
+  function cnt(f){return S.nails.filter(f).length;}
+  var GUIDE={soak1:['أول شي ننقع الأصابع بالماي الدافي 🥣 اسحبي الطاسة على اليدين','First, let’s soak your fingers in warm water. Drag the bowl onto your hands.'],
+    push:['الحين نقرّض الجلد الزايد بالدافعة','Now gently push back the cuticles with the cuticle pusher.'],
+    nip:['نقص الأجناب بالقصاصة ✂️','Now trim the little bits of skin at the sides with the nipper.'],
+    file:['نبرد الأظافر عشان تصير ناعمة ومرتبة','Let’s file the nails so they are short and smooth.'],
+    soak2:['ننقعها مرة ثانية عشان نشيل الغبار 🥣','Let’s soak them once more to wash away the dust.'],
+    scrub:['نفرك اليدين بالسكرب ونسوي مساج ✨','Now a lovely hand scrub and massage.'],
+    choose:['شنو تبين؟ لون واحد، ستكرز، سومبري ولا أومبري؟','What would you like? One colour, stickers, sombré, or ombré?'],
+    paint:['اختاري اللون واضغطي على كل ظفر 💅','Pick a colour and tap each nail to paint it.'],
+    uv:['حطي كل يد تحت جهاز اليو في لايت عشان تنشف 💜','Put each hand under the UV light to dry the polish.'],
+    done:['أظافر صالون حقيقي! 💅✨','Real salon nails! Beautiful!']};
+  function guide(){var g=GUIDE[stage()==='paint'&&S.allPainted?'uv':stage()];if(g)say(g[0],g[1]);}
+  var STEP_AR={soak1:'تنقيع',push:'تقريض',nip:'قص الأجناب',file:'برد',soak2:'تنقيع',scrub:'تفريك',choose:'التصميم',paint:'صبغ',uv:'يو في',done:'✓'};
+  var stepBar=el('div','sp-steps',Nv.root);
+  function drawSteps(){var i0=MANI.indexOf(stage()==='paint'&&S.allPainted?'uv':stage());stepBar.innerHTML=MANI.slice(0,9).map(function(k,i){return '<b class="'+(i<i0?'ok':i===i0?'on':'')+'">'+(i<i0?'✓ ':'')+STEP_AR[k]+'</b>';}).join('');}
+  /* --- soaking --- */
+  var soaking=false,soakTok=0;
+  function soak(which){if(soaking)return;soaking=true;var tok=++soakTok;SFX.splash();water.classList.add('on');var t=3;waterTxt.textContent=t;
+    var r=rect(water);bubblesUp(fx,r.x+r.w/2,r.y+r.h*.5,r.w*.8,24,['rgba(255,190,220,.5)','rgba(255,255,255,.55)']);
+    say(which==='soak1'?'خلي أصابعج بالماي شوي... 🫧':'تنقيع ثاني... 🫧',which==='soak1'?'Keep your fingers in the water for a moment...':'One more little soak...');
+    (function tick(){later(function(){if(tok!==soakTok||cur!=='nails')return;t--;if(t>0){waterTxt.textContent=t;SFX.bubble();bubblesUp(fx,r.x+r.w/2,r.y+r.h*.5,r.w*.7,10,['rgba(255,190,220,.5)','rgba(255,255,255,.55)']);tick();return;}
+      water.classList.remove('on');soaking=false;wetFlash();SFX.chime();
+      if(which==='soak1'){S.nails.forEach(function(n){n.dirt=0;});uiAll();khalaCheer();var c=fr(640,200);sparkles(fx,c.x,c.y,14,300);advance('push');}
+      else{uiAll();khalaCheer();advance('scrub');}},1000);})();}
+  /* --- design panel, palette, stickers --- */
+  var panel=el('div','sp-design',Nv.root);
+  var DES=[{k:'solid',ar:'لون واحد'},{k:'stk',ar:'ستكرز'},{k:'sombre',ar:'سومبري'},{k:'ombre',ar:'أومبري'}];
+  panel.innerHTML='<div class="ttl">اختاري التصميم 💅</div>'+DES.map(function(d){var prev=d.k==='solid'?'background:#ff5fa2':d.k==='stk'?'background:#ff5fa2':d.k==='sombre'?'background:linear-gradient(0deg,#ffd0e3,#ff5fa2)':'background:linear-gradient(0deg,#ff5fa2 30%,#8f7bff 72%)';
+    return '<button data-k="'+d.k+'"><span class="pv">'+[0,1,2].map(function(){return '<i style="'+prev+'">'+(d.k==='stk'?'<em>♥</em>':'')+'</i>';}).join('')+'</span>'+d.ar+'</button>';}).join('');
+  [].forEach.call(panel.querySelectorAll('button'),function(b){b.addEventListener('pointerdown',function(e){e.stopPropagation();ac();SFX.pop();S.design=b.dataset.k;S.slot=0;
+    if(S.design==='ombre'&&!S.c2)S.c2='#8f7bff';advance('paint');
+    var m={solid:['لون واحد! اختاري اللون 💅','One colour! Pick your colour.'],stk:['ستكرز! صبغي الأظافر وبعدين حطي الستكرز ⭐','Stickers! Paint the nails, then add stickers.'],
+      sombre:['سومبري: تدرج ناعم من الفاتح للغامق 🌸','Sombré: a soft, gentle fade from light to dark.'],ombre:['أومبري: لونين يندمجون مع بعض 🌈','Ombré: two bold colours blending together.']}[S.design];say(m[0],m[1]);});});
+  var pal=el('div','sp-pal sp-npal',Nv.root),slots=el('div','sp-slots',Nv.root),stkBar=el('div','sp-stkbar',Nv.root),sw=[];
+  slots.innerHTML='<b data-s="0">١</b><b data-s="1">٢</b>';
+  [].forEach.call(slots.children,function(b){b.addEventListener('pointerdown',function(e){e.stopPropagation();S.slot=+b.dataset.s;SFX.pick();layoutPanels();});});
+  NAIL_COLORS.forEach(function(c){var b=el('div','sp-sw',pal);b.style.background=c;b.dataset.c=c;sw.push(b);b.addEventListener('pointerdown',function(e){e.stopPropagation();ac();SFX.pick();
+    if(S.design==='ombre'&&S.slot===1)S.c2=c;else S.color=c;S.stkSel=null;layoutPanels();if(stage()==='paint')hint('اضغطي على الأظافر 💅','Now tap the nails to paint them.','tapn');});});
+  stkBar.innerHTML=NAIL_STK.map(function(k){return '<b data-k="'+k+'"><svg viewBox="-12 -12 24 24">'+stkSvg(k,30).replace(/#fff"/g,'#fff" ')+'</svg></b>';}).join('');
+  [].forEach.call(stkBar.children,function(b){b.addEventListener('pointerdown',function(e){e.stopPropagation();SFX.pick();S.stkSel=S.stkSel===b.dataset.k?null:b.dataset.k;layoutPanels();
+    if(S.stkSel)hint('اضغطي على ظفر مصبوغ عشان تلزقين الستكر ⭐','Tap a painted nail to add the sticker.','stk');});});
+  function layoutPanels(){var st=stage();panel.classList.toggle('on',st==='choose');
+    var painting=st==='paint';pal.style.display=painting?'flex':'none';slots.style.display=painting&&S.design==='ombre'?'flex':'none';stkBar.style.display=painting&&S.design==='stk'?'flex':'none';
+    var act=S.design==='ombre'&&S.slot===1?S.c2:S.color;sw.forEach(function(x){x.classList.toggle('sel',!S.stkSel&&x.dataset.c===act);});
+    if(slots.children.length){slots.children[0].style.background=S.color;slots.children[1].style.background=S.c2||'#8f7bff';[].forEach.call(slots.children,function(b,i){b.classList.toggle('sel',i===S.slot);});}
+    [].forEach.call(stkBar.children,function(b){b.classList.toggle('sel',b.dataset.k===S.stkSel);});drawSteps();}
+  function paint(i){if(i<0||stage()!=='paint')return;var n=N(i);
+    if(S.design==='stk'&&S.stkSel&&n.paint){if(n.stk===S.stkSel)return;n.stk=S.stkSel;ui(i);SFX.pop();var c0=nc(i);sparkles(fx,c0.x,c0.y,4,40);return;}
+    var pt={t:S.design==='stk'?'solid':S.design,a:S.color,b:S.c2||'#8f7bff'};
+    if(n.paint&&n.paint.t===pt.t&&n.paint.a===pt.a&&n.paint.b===pt.b)return;n.paint=pt;n.cured=false;ui(i);
+    var pr=gs[i].querySelector('.paint');pr.classList.remove('brush');void pr.getBoundingClientRect();pr.classList.add('brush');
+    var c=nc(i);SFX.pop();sparkles(fx,c.x,c.y,4,40);
+    if(S.design!=='stk')handDone(function(k){return !!N(k).paint;});else if(handIdx(S.hand).every(function(k){return !!N(k).paint;})&&!handIdx(1-S.hand).every(function(k){return !!N(k).paint;}))hint('حطي ستكرز، وبعدين اليد الثانية ✋','Add stickers, then do the other hand.','stk2');
+    if(cnt(function(x){return !!x.paint;})===10&&!S.allPainted){S.allPainted=true;khalaCheer();
+      if(S.design==='stk')say('حلوين! حطي ستكرز وبعدين جهاز اليو في 💜','Lovely! Add some stickers, then use the UV light.');else say('واو! الحين جهاز اليو في لايت عشان تنشف 💜','Wow! Now the UV light to dry them.');
+      refreshTray();layoutPanels();}}
+  svg.addEventListener('pointerdown',function(e){if(stage()!=='paint'||curing)return;if(sel&&sel.id!=='npolish')return;
+    var p=A.toStage(e),i=hitNail(p,40);if(i>=0){e.stopPropagation();paint(i);}});
+  /* --- tools --- */
+  function need(st,tid){return function(){var cs=stage();if(cs===st||(Array.isArray(st)&&st.indexOf(cs)>=0))return null;
+      if(cs==='done')return ['الأظافر خلصت! 💅','Your nails are all done!'];var g=GUIDE[cs];return ['مو الحين 🙂 '+g[0],'Not yet! '+g[1]];};}
+  function scrapeParticles(p,col,n){for(var k=0;k<(n||3);k++)particle(fx,p.x,p.y,{size:rnd(4,8),bg:col,css:'border-radius:50%',dx:rnd(-30,30),dy:rnd(-30,20),dur:500});}
+  Nv.tools=[
+    {id:'nbowl',icon:'n-bowl.webp',ar:'تنقيع',big:130,zone:inHands,ready:function(){return stage()==='soak1'||stage()==='soak2';},step:'nails',
+      tipAr:'اسحبي الطاسة على اليدين',tipEn:'Drag the bowl onto the hands.',need:need(['soak1','soak2']),drop:function(){soak(stage());}},
+    {id:'npush',step:'nails',icon:'n-pusher.webp',ar:'تقريض',zone:inHands,ready:function(){return stage()==='push';},tipAr:'مرري الدافعة على كل ظفر',tipEn:'Rub the pusher over each nail.',need:need('push'),
+      rub:function(p){var i=hitNail(p,30);if(i<0)return;var n=N(i);if(n.cut<=0)return;n.cut=Math.max(0,n.cut-.34);ui(i);SFX.scrub();scrapeParticles(nc(i),'#f1bfa2',2);
+        if(handDone(function(i){return N(i).cut<=0;})){khalaCheer();SFX.sparkle();say('شوفي شلون صارت مرتبة! 🤩','Look how neat they are!');advance('nip');}}},
+    {id:'nnip',step:'nails',icon:'n-nipper.webp',ar:'قص الأجناب',zone:inHands,ready:function(){return stage()==='nip';},tipAr:'مرري القصاصة على كل ظفر',tipEn:'Touch each nail with the nipper.',need:need('nip'),
+      rub:function(p){var i=hitNail(p,32);if(i<0||!N(i).hang)return;N(i).hang=0;ui(i);tone(1800,900,.05,.2,'square');var c=nc(i);scrapeParticles({x:c.x-14,y:c.y},'#f1bfa2',3);scrapeParticles({x:c.x+14,y:c.y-4},'#f1bfa2',3);
+        if(handDone(function(i){return !N(i).hang;})){khalaCheer();SFX.sparkle();say('قصينا الأجناب! ✂️','All trimmed!');advance('file');}}},
+    {id:'nfile',step:'nails',icon:'n-file.webp',ar:'برد',zone:inHands,ready:function(){return stage()==='file';},tipAr:'حكي البرد على أطراف الأظافر',tipEn:'Rub the file across the nail tips.',need:need('file'),
+      rub:function(p,d){var i=hitNail(p,40);if(i<0)return;var n=N(i);if(n.file>=1)return;n.file=Math.min(1,n.file+Math.max(.06,d/120));ui(i);if(thr('fsnd',90))noise(.08,3500,2500,.1,'bandpass',0,3);
+        var c=nc(i);for(var k=0;k<3;k++)particle(fx,c.x+rnd(-10,10),c.y-NQ[i][4]*FS*.6,{size:rnd(3,6),bg:'#fff',css:'border-radius:50%',dx:rnd(-30,30),dy:rnd(10,50),dur:700});
+        if(handDone(function(i){return N(i).file>=1;})){khalaCheer();SFX.sparkle();say('أظافر ناعمة ومرتبة! 💅','Smooth, tidy nails!');advance('soak2');}}},
+    {id:'nscrub',step:'nails',icon:'n-hscrub.webp',ar:'تفريك',zone:inHands,ready:function(){return stage()==='scrub';},tipAr:'افركي اليدين بالسكرب',tipEn:'Rub the scrub all over the hands.',need:need('scrub'),
+      rub:function(p,d){S.scrubP=(S.scrubP||0)+d;SFX.foam();var r=rect(wrap);
+        if(thr('nfoam',45)){var f=el('div','sp-foam',foamL);var s0=rnd(14,30);f.style.width=f.style.height=s0+'px';f.style.left=((p.x-r.x)/r.w*100)+'%';f.style.top=((p.y-r.y)/r.h*100)+'%';
+          var gr=el('div','sp-gran',foamL);gr.style.background='#9fe3c8';gr.style.left=((p.x-r.x+rnd(-12,12))/r.w*100)+'%';gr.style.top=((p.y-r.y+rnd(-12,12))/r.h*100)+'%';}
+        if(S.scrubP>2600&&stage()==='scrub'){S.handGlow=1;SFX.splash();[].forEach.call(foamL.children,function(c,k){c.style.transition='opacity .8s '+(k%20)*20+'ms';c.style.opacity=0;});
+          later(function(){foamL.innerHTML='';},1400);uiAll();khalaCheer();var c=fr(640,300);sparkles(fx,c.x,c.y,22,360);say('يدينج صارت ناعمة وتلمع! ✨','Your hands are so soft and glowy!');advance('choose');}}},
+    {id:'npolish',step:'nails',icon:'i-polish.webp',ar:'مناكير',zone:inHands,ready:function(){return stage()==='paint';},tipAr:'اختاري لون واضغطي على الأظافر',tipEn:'Pick a colour, then tap each nail.',need:need('paint'),
+      onSel:function(){guide();},rub:function(p){if(!curing)paint(hitNail(p,34));}},
+    {id:'nuv',icon:'n-uv.webp',ar:'يو في لايت',big:150,zone:inHands,ready:function(){return stage()==='paint'&&S.allPainted;},step:'nails',tipAr:'اسحبي الجهاز على يد',tipEn:'Drag the UV lamp onto a hand.',
+      need:function(){var cs=stage();if(cs==='paint'){return S.allPainted?null:['صبغي كل الأظافر أول 💅','Paint all the nails first!'];}if(cs==='done')return ['الأظافر خلصت! 💅','Your nails are all done!'];var g=GUIDE[cs];return ['مو الحين 🙂 '+g[0],'Not yet! '+g[1]];},drop:function(p){uvCure(p);}}];
+  /* --- UV lamp --- */
+  var curing=false,cureTok=0;
+  function uvCure(p){if(curing)return;var tok=++cureTok;var side=S.hand,idx=handIdx(side);
+    if(idx.every(function(i){return N(i).cured;})){setHand(1-side,1);return;}
+    if(!idx.every(function(i){return !!N(i).paint;})){hint('صبغي كل أظافر هاي اليد أول 💅','Paint all the nails on this hand first!','uvp');return;}
+    curing=true;S.stkSel=null;layoutPanels();
+    var cx=side?fr(880,200):fr(400,200),t=null;for(var k=0;k<tools.length;k++)if(tools[k].id==='nuv')t=tools[k];
+    var lamp=mkGhost(t,330);lamp._btn=t.btn;lamp.classList.add('sp-lamp');placeGh(lamp,cx.x,cx.y+20);
+    lamp.animate([{transform:'translateY(-60px) scale(.8)',opacity:.4},{transform:'none',opacity:1}],{duration:350,easing:'ease-out'});
+    box(uvGlow,cx.x-330,cx.y-170,660,520);uvGlow.classList.add('on');
+    var hum=null;try{if(ac()){hum=AC.createOscillator();var gg=AC.createGain();hum.type='triangle';hum.frequency.value=180;gg.gain.value=.03;hum.connect(gg);gg.connect(master);hum.start();}}catch(e){}
+    var cd=el('div','sp-uvcd',fx,'3');cd.style.left=cx.x+'px';cd.style.top=(cx.y-150)+'px';
+    say('خلي يدج تحت الضوء... 3، 2، 1 💜','Keep your hand under the light... three, two, one!');var n=3;
+    (function tick(){later(function(){if(tok!==cureTok||cur!=='nails'){try{hum&&hum.stop();}catch(e){}cd.remove();return;}n--;if(n>0){cd.textContent=n;SFX.pick();tick();return;}
+      try{hum&&hum.stop();}catch(e){}cd.remove();uvGlow.classList.remove('on');idx.forEach(function(i){N(i).cured=true;ui(i);var c=nc(i);sparkles(fx,c.x,c.y,5,50);});
+      SFX.sparkle();homeGhost(lamp,t.btn,150);curing=false;
+      if(cnt(function(x){return x.cured;})===10){S.mani='done';refreshTray();layoutPanels();done('nails');khalaCheer(2600);var c=fr(640,250);sparkles(fx,c.x,c.y,34,420);confetti(fx);
+        say('أظافر صالون حقيقي! 💅✨','Real salon nails! Beautiful!');later(function(){if(cur==='nails')say('أحلى أظافر بالدنيا! 💅','The prettiest nails ever!');},2800);}
+      else{say('يد وحدة نشفت! الحين اليد الثانية 💜','One hand is dry! Now the other hand.');later(function(){if(cur==='nails')setHand(1-side);},900);}},1000);})();}
+  function cam(){var w=FW*FS,h=FH*FS,cx=S.hand?880:400;box(water,170,205,700,450);box(wrap,520-cx*FS,240-79*FS,w,h);wrap.style.clipPath=S.hand?'inset(0 0 0 50%)':'inset(0 50% 0 0)';
+    [].forEach.call(handSw.children,function(b,i){b.classList.toggle('on',i===S.hand);});}
+  function setHand(h,why){if(S.hand===h)return;S.hand=h;wrap.classList.add('slide');cam();SFX.pop();later(function(){wrap.classList.remove('slide');},600);
+    if(why)say('الحين اليد الثانية ✋','Now the other hand!');}
+  /* when one hand finishes a step, slide over to the other hand */
+  function handDone(f){var me=handIdx(S.hand).every(f),other=handIdx(1-S.hand).every(f);if(me&&!other){later(function(){if(cur==='nails')setHand(1-S.hand,1);},500);}return me&&other;}
+  var handSw=el('div','sp-handsw',Nv.root);handSw.innerHTML='<b>✋ اليد اليسار</b><b>اليد اليمين 🤚</b>';
+  [].forEach.call(handSw.children,function(b,i){b.addEventListener('pointerdown',function(e){e.stopPropagation();ac();setHand(i);});});
+  Nv.layout=function(){cam();box(pal,26,232,64,NAIL_COLORS.length*48);
+    var kh=600,kw=kh*208/760;box(KH,1125-kw,H-kh-6,kw,kh);uiAll();layoutPanels();};
+  Nv.enter=function(){layoutPanels();later(function(){if(cur==='nails')guide();},450);};
+  Nv.leave=function(){water.classList.remove('on');uvGlow.classList.remove('on');soaking=false;curing=false;cureTok++;soakTok++;};
 }
 
 /* ---------- room registration ---------- */

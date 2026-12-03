@@ -1,11 +1,14 @@
-/* «عالم الحوريات» — underwater mermaid adventure for Ghalia and Khala.
+/* «عالم الحوريات» — in-game underwater mermaid world for Ghalia and Khala (registers GAME.ROOMS.mermaid inside the main game).
    Scenes: lagoon (magic shell door) -> transform (become mermaids) -> swim (collect stars & pearls, friendly shark tag, hide in coral, dash)
-   -> kingdom (coral palace hub with mermaids to play with). Canvas 2D, illustrated art in img/mermaid/.
-   Speech is ENGLISH ONLY (speechSynthesis, English voices only); Arabic appears only as on-screen text. */
+   -> kingdom (coral palace hub with mermaids to play with). Canvas 2D on the 1280x720 game stage, art in img/mermaid/.
+   Speech is ENGLISH ONLY (shared VOICE_EN via GAME.api.say); Arabic appears only as on-screen text. A magic shell door also appears in the bathroom. */
 (function(){
 'use strict';
-var cv=document.getElementById('mm'),ctx=cv.getContext('2d');
-var $=function(id){return document.getElementById(id);};
+if(!window.GAME||!GAME.api)return;
+var A=GAME.api,ROOMS=GAME.ROOMS,ORDER=GAME.ORDER;
+(function(){var l=document.createElement('link');l.rel='stylesheet';l.href='mermaid.css';document.head.appendChild(l);})();
+var cv=null,ctx=null,root=null,myR=null,running=false;
+var $=function(id){return root?root.querySelector('[data-mm="'+id+'"]'):null;};
 var GOAL=8;
 /* ---------------- assets ---------------- */
 var NAMES=['bg-lagoon.jpg','bg-shallows.jpg','bg-reef.jpg','bg-kingdom.jpg','g_land','k_land','g_swim','g_swim2','g_cheer','g_hide','k_swim','k_laugh','k_wave',
@@ -13,12 +16,9 @@ var NAMES=['bg-lagoon.jpg','bg-shallows.jpg','bg-reef.jpg','bg-kingdom.jpg','g_l
 var IM={},loaded=0;
 function loadAll(done){NAMES.forEach(function(n){var i=new Image(),k=n.replace(/\.(jpg|webp)$/,'');i.onload=i.onerror=function(){if(++loaded===NAMES.length)done();};
   i.src='img/mermaid/'+(n.indexOf('.')>0?n:n+'.webp');IM[k]=i;});}
-/* ---------------- view ---------------- */
+/* ---------------- view (fixed game stage) ---------------- */
 var VW=1280,VH=720,U=720,S=1,DPR=1;
-function resize(){DPR=Math.min(2,window.devicePixelRatio||1);var w=innerWidth,h=innerHeight,a=w/h;
-  if(a>=1){VH=720;VW=720*a;}else{VW=Math.max(640,720*a);VH=VW/a;}
-  U=Math.min(VH,VW*1.05);S=w/VW;cv.width=Math.round(w*DPR);cv.height=Math.round(h*DPR);}
-addEventListener('resize',resize);resize();
+function sizeCanvas(){var k=Math.max(1,Math.min(2,(window.devicePixelRatio||1)*(A.getScale()||1)));DPR=k;cv.width=Math.round(VW*k);cv.height=Math.round(VH*k);}
 function cover(img,cu,cv2){var iw=img.naturalWidth||1280,ih=img.naturalHeight||720,sc=Math.max(VW/iw,VH/ih),dw=iw*sc,dh=ih*sc;
   var x=VW/2-cu*dw,y=VH/2-cv2*dh;x=Math.min(0,Math.max(VW-dw,x));y=Math.min(0,Math.max(VH-dh,y));return{x:x,y:y,w:dw,h:dh,sc:sc};}
 function drawCover(img,cu,cv2){var c=cover(img,cu==null?.5:cu,cv2==null?.5:cv2);ctx.drawImage(img,c.x,c.y,c.w,c.h);return c;}
@@ -27,7 +27,7 @@ function spr(img,x,y,h,o){o=o||{};if(!img||!img.naturalWidth)return;var w=h*img.
   if(o.rot)ctx.rotate(o.rot);ctx.scale((o.flip?-1:1)*(o.sx||1),(o.sy||1));if(o.a!=null)ctx.globalAlpha=o.a;if(o.glow){ctx.shadowColor=o.glow;ctx.shadowBlur=o.gb||24;}
   ctx.drawImage(img,-w/2,-h/2,w,h);ctx.restore();}
 /* ---------------- audio (Web Audio, offline) ---------------- */
-var AC=null,master=null,sndOn=true,amb=null;try{sndOn=localStorage.getItem('ghalia_mm_sound')!=='0';}catch(e){}
+var AC=null,master=null,sndOn=true;
 function au(){if(AC){if(AC.state==='suspended')AC.resume();return AC;}var C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C();master=AC.createGain();master.gain.value=sndOn?.8:0;master.connect(AC.destination);return AC;}
 function tone(type,f0,f1,dur,vol,delay){if(!au())return;var t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);if(f1)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
   g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+.05);}
@@ -45,26 +45,14 @@ var SFX={
  giggle:function(){for(var i=0;i<4;i++)tone('sine',900+i*60,1200+i*40,.08,.1,i*.11);},
  tap:function(){tone('triangle',660,990,.12,.14);}
 };
-function ambStart(){if(!au()||amb)return;var t=AC.currentTime,n=AC.sampleRate*2,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);for(var i=0;i<n;i++)d[i]=Math.random()*2-1;
-  var s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=b;s.loop=true;f.type='lowpass';f.frequency.value=380;g.gain.value=.07;s.connect(f);f.connect(g);g.connect(master);s.start(t);amb=s;}
-var musicT=0,PENTA=[523,587,659,784,880,1047,1175];
-function music(dt){musicT-=dt;if(musicT>0||!AC||!sndOn)return;musicT=.42+Math.random()*.3;var f=PENTA[Math.random()*PENTA.length|0];tone('sine',f,0,.9,.035);if(Math.random()<.3)tone('sine',f/2,0,1.2,.03);}
-/* English-only speech */
-var voice=null;
-function pickVoice(){if(!('speechSynthesis' in window))return null;var vs=speechSynthesis.getVoices()||[],en=vs.filter(function(v){return /^en[-_]/i.test(v.lang);});if(!en.length)return null;
-  var p=en.filter(function(v){return /female|samantha|karen|moira|tessa|zira|aria|jenny|google us english|serena|victoria|libby|sonia/i.test(v.name);});return p[0]||en[0];}
-if('speechSynthesis' in window){try{voice=pickVoice();speechSynthesis.onvoiceschanged=function(){voice=pickVoice();};}catch(e){}}
-function speak(en,who){if(!sndOn||!en||!('speechSynthesis' in window))return;if(!voice)voice=pickVoice();if(!voice)return;/* no English voice: stay silent */
-  try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(en);u.voice=voice;u.lang=voice.lang;u.rate=.95;u.pitch=who==='g'?1.45:who==='s'?.75:who==='n'?1.35:1.12;speechSynthesis.speak(u);}catch(e){}}
-var sayT=0,sayEl=$('say');
-/* ar: on-screen Arabic, en: spoken English */
-function say(ar,en,who,ms){sayEl.querySelector('p').textContent=ar;sayEl.className='on '+(who||'');sayT=(ms||2600)/1000;speak(en,who);MM.lastSay={ar:ar,en:en};}
-function hint(t){$('hint').textContent=t||'';}
-function act(label,fn){var b=$('act');if(!label){b.classList.remove('on');b.onclick=null;return;}b.innerHTML=label;b.classList.add('on');b.onclick=function(e){e.stopPropagation();SFX.tap();b.classList.remove('on');fn();};}
-function flash(ms,col){var f=$('flash');f.style.background=col||'#fff';f.animate([{opacity:0},{opacity:1,offset:.35},{opacity:0}],{duration:ms||700,easing:'ease-out'});}
-$('snd').textContent=sndOn?'🔊':'🔇';
-$('snd').addEventListener('click',function(e){e.stopPropagation();sndOn=!sndOn;try{localStorage.setItem('ghalia_mm_sound',sndOn?'1':'0');}catch(_){}
-  $('snd').textContent=sndOn?'🔊':'🔇';if(master)master.gain.value=sndOn?.8:0;if(!sndOn&&window.speechSynthesis)speechSynthesis.cancel();});
+function norm(t){return String(t).replace(/[^\u0621-\u064A\u0660-\u0669A-Za-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();}
+/* ar: on-screen Arabic (shared Khala bubble), en: what is spoken (English only, registered in the shared VOICE_EN dictionary) */
+function say(ar,en){if(window.VOICE_EN&&VOICE_EN.dict&&en)VOICE_EN.dict[norm(ar)]=en;A.say(ar);MM.lastSay={ar:ar,en:en};}
+function later(fn,ms){var r=myR;return A.later(function(){if(r===myR&&running)fn();},ms);}
+function hint(t){var h=$('hint');if(h)h.textContent=t||'';}
+function act(label,fn){var b=$('act');if(!b)return;if(!label){b.classList.remove('on');b.onclick=null;return;}b.innerHTML=label;b.classList.add('on');
+  b.onpointerdown=function(e){e.stopPropagation();};b.onclick=function(e){e.stopPropagation();SFX.tap();b.classList.remove('on');fn();};}
+function flash(ms,col){var f=$('flash');if(!f)return;f.style.background=col||'#fff';f.animate([{opacity:0},{opacity:1,offset:.35},{opacity:0}],{duration:ms||700,easing:'ease-out'});}
 /* ---------------- particles ---------------- */
 var P=[];
 function bubbles(x,y,n,spread){for(var i=0;i<n;i++)P.push({k:'b',x:x+(Math.random()-.5)*(spread||30),y:y+(Math.random()-.5)*(spread||30),vx:(Math.random()-.5)*40,vy:-40-Math.random()*90,r:3+Math.random()*7,l:1+Math.random()*1.2,t:0});}
@@ -84,22 +72,23 @@ function rays(t){ctx.save();ctx.globalCompositeOperation='lighter';for(var i=0;i
 /* ---------------- state ---------------- */
 var scene='loading',T=0,st={};
 var MM=window.MM={get scene(){return scene;},go:function(s){go(s);},stats:{stars:0,pearls:0,tags:0,hides:0},lastSay:null,dbg:function(){return st;},view:function(){return{w:VW,h:VH,s:S};}};
-var ptr={x:null,y:null,down:false};
-function toView(e){return{x:e.clientX/S,y:e.clientY/S};}
-cv.addEventListener('pointerdown',function(e){au();ambStart();var p=toView(e);ptr.down=true;ptr.x=p.x;ptr.y=p.y;onTap(p.x,p.y);});
-cv.addEventListener('pointermove',function(e){var p=toView(e);if(ptr.down||e.pointerType==='mouse'){ptr.x=p.x;ptr.y=p.y;}});
+var ptr={x:null,y:null,down:false};MM.ptr=ptr;
+function toView(e){return A.toStage(e);}
+var keys={};
+function bind(){cv.addEventListener('pointerdown',function(e){e.preventDefault();au();var p=toView(e);ptr.down=true;ptr.x=p.x;ptr.y=p.y;onTap(p.x,p.y);});
+  cv.addEventListener('pointermove',function(e){var p=toView(e);if(ptr.down||e.pointerType==='mouse'){ptr.x=p.x;ptr.y=p.y;}});
+  $('dash').addEventListener('pointerdown',function(e){e.stopPropagation();e.preventDefault();au();dash();});}
 addEventListener('pointerup',function(){ptr.down=false;});
-var keys={};addEventListener('keydown',function(e){keys[e.key]=1;if(e.key===' '&&scene==='swim')dash();});addEventListener('keyup',function(e){keys[e.key]=0;});
-$('dash').addEventListener('pointerdown',function(e){e.stopPropagation();au();dash();});
-function updCounts(pop){var a=$('cStar'),b=$('cPearl');a.textContent='⭐ '+MM.stats.stars+'/'+GOAL;b.textContent='🫧 '+MM.stats.pearls+'/'+GOAL;
+addEventListener('keydown',function(e){if(!running)return;keys[e.key]=1;if(e.key===' '&&scene==='swim'){e.preventDefault();dash();}});addEventListener('keyup',function(e){keys[e.key]=0;});
+function updCounts(pop){var a=$('cStar'),b=$('cPearl');if(!a)return;a.textContent='⭐ '+MM.stats.stars+'/'+GOAL;b.textContent='🫧 '+MM.stats.pearls+'/'+GOAL;
   if(pop){var el=pop==='star'?a:b;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop');}}
-function go(s){scene=s;T=0;st={};document.body.dataset.scene=s;act(null);hint('');P.length=0;
+function go(s){scene=s;T=0;st={};if(root)root.dataset.scene=s;act(null);hint('');P.length=0;
   if(s==='lagoon')initLagoon();else if(s==='transform')initTransform();else if(s==='swim')initSwim();else if(s==='kingdom')initKingdom();}
-function wipe(next){flash(900,'#bff4ff');SFX.splash();setTimeout(next,320);}
+function wipe(next){flash(900,'#bff4ff');SFX.splash();later(next,320);}
 /* ================= 1. LAGOON ================= */
 var shellUV={u:.665,v:.43};
 function initLagoon(){st.hop=-1;hint('اضغطي على الصدفة السحرية ✨');
-  setTimeout(function(){if(scene==='lagoon')say('يلا يا غالية! ندخل الصدفة السحرية؟ 🐚','Ready, Ghalia? Let\u2019s jump into the magic shell!','k',3200);},600);
+  later(function(){if(scene==='lagoon')say('يلا يا غالية! ندخل الصدفة السحرية؟ 🐚','Ready, Ghalia? Let\u2019s jump into the magic shell!','k',3200);},600);
   act('ندخل الصدفة 🐚✨',startHop);}
 function shellPos(){var c=cover(IM['bg-lagoon'],VW>=VH?.5:.64,.5);return{x:c.x+shellUV.u*c.w,y:c.y+shellUV.v*c.h,r:.13*c.w};}
 function startHop(){if(st.hop>=0)return;act(null);hint('');st.hop=0;SFX.boing();say('ويييي! 💦','Wheee!','g',1400);}
@@ -121,7 +110,7 @@ function lagoon(dt){var c=drawCover(IM['bg-lagoon'],VW>=VH?.5:.64,.5),sp=shellPo
     if(st.hop>1.35&&!st.done){st.done=1;SFX.magic();wipe(function(){go('transform');});}}
 }
 /* ================= 2. TRANSFORM ================= */
-function initTransform(){hint('');setTimeout(function(){if(scene==='transform')say('امسكي يدي يا غالية! 💗','Hold my hand, Ghalia!','k',2200);},300);}
+function initTransform(){hint('');later(function(){if(scene==='transform')say('امسكي يدي يا غالية! 💗','Hold my hand, Ghalia!','k',2200);},300);}
 function transform(dt){drawCover(IM['bg-shallows']);rays(T);ambientBubbles(dt);
   var cx=VW/2,cy=VH*.5,gx=cx+VW*.09,kx=cx-VW*.1;if(VW<VH){gx=cx+VW*.18;kx=cx-VW*.2;}
   var gh,kh,t=T;
@@ -134,9 +123,9 @@ function transform(dt){drawCover(IM['bg-shallows']);rays(T);ambientBubbles(dt);
     if(t>1.1){for(var i=0;i<3;i++){var a=t*5+i*2.1;P.push({k:'s',x:cx+Math.cos(a)*VW*.17*(1.1-(t-1.1)/1.5*.6),y:cy+Math.sin(a)*VH*.28,vx:0,vy:-20,r:4,l:.6,t:0,c:i%2?'#ffe27a':'#7ff3ff'});}if(!st.m){st.m=1;SFX.magic();}}
     if(t>1.1)bubbles(gx,cy+VH*.2,1,80);
   }else{if(!st.f){st.f=1;flash(800);sparkle(gx,cy,40);sparkle(kx,cy,40);SFX.star();
-      setTimeout(function(){if(scene==='transform'){say('واو! صرنا حوريات! 🧜‍♀️','Wow! We\u2019re mermaids!','g',2400);SFX.giggle();}},250);
-      setTimeout(function(){if(scene==='transform')say('شوفي ذيلج يلمع! ✨','Look at your sparkly tail!','k',2400);},2900);
-      setTimeout(function(){if(scene==='transform'){act('يلا نسبح ونجمع النجوم واللولو ⭐🫧',function(){go('swim');});}},4200);}
+      later(function(){if(scene==='transform'){say('واو! صرنا حوريات! 🧜‍♀️','Wow! We\u2019re mermaids!','g',2400);SFX.giggle();}},250);
+      later(function(){if(scene==='transform')say('شوفي ذيلج يلمع! ✨','Look at your sparkly tail!','k',2400);},2900);
+      later(function(){if(scene==='transform'){act('يلا نسبح ونجمع النجوم واللولو ⭐🫧',function(){go('swim');});}},4200);}
     var u=t-2.6,pop=u<.5?1+Math.sin(u/.5*Math.PI)*.18:1;
     gh=U*.44*pop;kh=U*.66*pop;
     spr(IM.k_wave,kx,cy+Math.sin(t*2)*10,kh,{rot:Math.sin(t*1.6)*.05});
@@ -151,9 +140,9 @@ function initSwim(){MM.stats.stars=0;MM.stats.pearls=0;updCounts();
     s:{mode:'away',x:-300,y:VH*.5,t:7,face:1,anim:0},
     dashT:0,dashCD:0,goal:false};
   ptr.x=null;
-  hint(innerWidth<600?'اسحبي غالية · اختبي ورا المرجان من القرش 🪸':'حركي غالية بإصبعج أو الماوس · اختبي ورا المرجان · 💨 = انطلقي');
-  setTimeout(function(){if(scene==='swim')say('يلا نجمع النجوم واللولو! ⭐🫧','Let\u2019s collect stars and pearls!','k',2600);},400);}
-function dash(){if(scene!=='swim'||st.dashCD>0)return;st.dashT=.9;st.dashCD=2.2;SFX.whoosh();bubbles(st.g.x-60,st.g.y,14,40);$('dash').classList.add('cool');
+  hint(matchMedia('(pointer:coarse)').matches?'اسحبي غالية · اختبي ورا المرجان من القرش 🪸':'حركي غالية بإصبعج أو الماوس · اختبي ورا المرجان · 💨 = انطلقي');
+  later(function(){if(scene==='swim')say('يلا نجمع النجوم واللولو! ⭐🫧','Let\u2019s collect stars and pearls!','k',2600);},400);}
+function dash(){if(scene!=='swim'||st.dashCD>0)return;st.dashT=.9;st.dashCD=2.2;SFX.whoosh();bubbles(st.g.x-60,st.g.y,14,40);if($('dash'))$('dash').classList.add('cool');
   if(Math.random()<.5)say('ويييي! 💨','Zoom!','g',900);}
 function spawn(){var minY=VH*.17,maxY=VH*.74;
   while(st.nextItem<st.cam+VW+200){var kind=(st.items.length+MM.stats.stars+MM.stats.pearls)%2?'pearl':'star';
@@ -172,7 +161,7 @@ function swim(dt){var g=st.g,k=st.k,s=st.s;
   tx=Math.max(VW*.08,Math.min(VW*.88,tx));ty=Math.max(VH*.14,Math.min(VH*.84,ty));
   var acc=st.dashT>0?9:5;g.vx+=((tx-g.x)*acc-g.vx)*Math.min(1,dt*6);g.vy+=((ty-g.y)*acc-g.vy)*Math.min(1,dt*6);
   var mx=st.dashT>0?720:420,vm=Math.hypot(g.vx,g.vy);if(vm>mx){g.vx*=mx/vm;g.vy*=mx/vm;}
-  g.x+=g.vx*dt;g.y+=g.vy*dt;st.dashT=Math.max(0,st.dashT-dt);st.dashCD=Math.max(0,st.dashCD-dt);if(st.dashCD<=0)$('dash').classList.remove('cool');
+  g.x+=g.vx*dt;g.y+=g.vy*dt;st.dashT=Math.max(0,st.dashT-dt);st.dashCD=Math.max(0,st.dashCD-dt);if(st.dashCD<=0&&$('dash'))$('dash').classList.remove('cool');
   if(g.vx<-60)st.flip=1;else if(g.vx>40)st.flip=0;
   /* hiding behind coral */
   var wasHide=g.hide;g.hide=false;
@@ -185,13 +174,14 @@ function swim(dt){var g=st.g,k=st.k,s=st.s;
     if(ix<-100){st.items.splice(j,1);continue;}
     var near=Math.hypot(ix-g.x,iy-g.y)<U*.12||Math.hypot(ix-k.x,iy-k.y)<U*.1;
     if(near&&!st.goal){st.items.splice(j,1);
+      if(A.ui&&A.ui.addCoins)A.ui.addCoins(1);
       if(it.k==='star'){if(MM.stats.stars<GOAL){MM.stats.stars++;SFX.star();sparkle(ix,iy,18);popText(ix,iy-30,'⭐+1','#ffe46b');updCounts('star');}}
       else{if(MM.stats.pearls<GOAL){MM.stats.pearls++;SFX.pearl();sparkle(ix,iy,14,['#fff','#ffd8f4','#cfefff']);popText(ix,iy-30,'🫧+1','#fff');updCounts('pearl');}}
       g.pop=.35;k.laugh=.6;var tot=MM.stats.stars+MM.stats.pearls;
       if(tot===3)say('شاطرة يا غالية! 🌟','Great job, Ghalia!','k',1600);else if(tot===9)say('لولوة تلمع! 🫧','A shiny pearl!','g',1500);
       if(MM.stats.stars>=GOAL&&MM.stats.pearls>=GOAL&&!st.goal){st.goal=true;s.mode='leave';
         say('جمعنا كل شي! بوابة مملكة الحوريات انفتحت! 🏰','We did it! The mermaid kingdom gates are open!','k',3000);SFX.magic();
-        setTimeout(function(){if(scene==='swim')act('نروح مملكة الحوريات 🏰🧜‍♀️',function(){wipe(function(){go('kingdom');});});},1200);}
+        later(function(){if(scene==='swim')act('نروح مملكة الحوريات 🏰🧜‍♀️',function(){wipe(function(){go('kingdom');});});},1200);}
       continue;}
     var bob=1+Math.sin(T*4+it.ph)*.06;
     if(it.k==='star')spr(IM.star,ix,iy,U*.095*bob,{rot:Math.sin(T*1.5+it.ph)*.3,glow:'rgba(255,230,120,.9)',gb:20});
@@ -215,7 +205,7 @@ function sharkStep(dt){var s=st.s,g=st.g;s.anim+=dt;
   if(s.mode==='away'){s.t-=dt;if(s.t<=0&&!st.goal){s.mode='enter';s.x=-200;s.y=g.y;s.face=1;SFX.boing();
       say('أوه! جا السيد قرش! يبي يلعب معانا لاحقيني 🦈','Uh oh! Here comes Mister Shark. He wants to play tag!','k',2800);}}
   else if(s.mode==='enter'||s.mode==='chase'){s.mode='chase';
-    if(g.hide&&s.x>U*.2){s.mode='confused';s.t=2.8;MM.stats.hides++;SFX.boing();setTimeout(function(){if(scene==='swim')say('وين راحوا؟ 🤔','Huh? Where did they go?','s',1800);},300);return;}
+    if(g.hide&&s.x>U*.2){s.mode='confused';s.t=2.8;MM.stats.hides++;SFX.boing();later(function(){if(scene==='swim')say('وين راحوا؟ 🤔','Huh? Where did they go?','s',1800);},300);return;}
     var dx=g.x-s.x,dy=g.y-s.y,d=Math.hypot(dx,dy),sp=230;s.x+=dx/d*sp*dt;s.y+=dy/d*sp*dt;s.face=dx>0?1:-1;
     if(d<U*.15){s.mode='tag';s.t=1.6;MM.stats.tags++;SFX.boing();SFX.giggle();bubbles(g.x,g.y,18,60);g.vx+=500;g.pop=.4;st.k.laugh=1.2;
       say('بوووو! لمستج! 😜','Boo! Tag, you\u2019re it!','s',1800);}}
@@ -231,11 +221,11 @@ function drawShark(){var s=st.s;if(s.mode==='away')return;
 var NPC=[{k:'n1',u:.08,v:.8,pu:.17,pv:.86,h:.36,ar:'هلا غالية! 👋',en:'Hi, Ghalia! Welcome!'},{k:'n2',u:.2,v:.63,pu:.2,pv:.55,h:.34,ar:'يلا نرقص! 💃',en:'Let\u2019s dance together!'},
  {k:'n_queen',u:.63,v:.55,pu:.5,pv:.47,h:.4,ar:'هلا ومرحبا بمملكة الحوريات! 👑',en:'Welcome to the Mermaid Kingdom, Ghalia!',who:'q'},
  {k:'n3',u:.8,v:.75,pu:.84,pv:.86,h:.31,ar:'إنتي سباحة شاطرة! 👍',en:'You\u2019re a great swimmer!'},{k:'n5',u:.92,v:.6,pu:.8,pv:.55,h:.33,ar:'هذي اللولوة هدية لج! 🫧',en:'This pearl is a present for you!'}];
-function initKingdom(){updCounts();st={npc:NPC.map(function(n){return{d:n,spin:0,jump:0};}),g:{cheer:0},k:{laugh:0},shark:{x:VW*1.2,friend:0},t0:0};
+function initKingdom(){updCounts();if(A.ui&&A.ui.addCoins)A.ui.addCoins(10);A.confetti();st={npc:NPC.map(function(n){return{d:n,spin:0,jump:0};}),g:{cheer:0},k:{laugh:0},shark:{x:VW*1.2,friend:0},t0:0};
   hint('اضغطي على الحوريات عشان تلعبين معاهم 🧜‍♀️');
-  setTimeout(function(){if(scene==='kingdom'){say(NPC[2].ar,NPC[2].en,'q',3000);st.npc[2].spin=1;}},700);
-  setTimeout(function(){if(scene==='kingdom'){st.shark.friend=1;say('حتى القرش يبي يصير صديقنا! 🦈💗','Look! Mister Shark wants to be our friend!','k',2800);}},4400);
-  setTimeout(function(){if(scene==='kingdom')act('نلعب مرة ثانية 🔁',function(){wipe(function(){go('swim');});});},6500);}
+  later(function(){if(scene==='kingdom'){say(NPC[2].ar,NPC[2].en,'q',3000);st.npc[2].spin=1;}},700);
+  later(function(){if(scene==='kingdom'){st.shark.friend=1;say('حتى القرش يبي يصير صديقنا! 🦈💗','Look! Mister Shark wants to be our friend!','k',2800);}},4400);
+  later(function(){if(scene==='kingdom')act('نلعب مرة ثانية 🔁',function(){wipe(function(){go('swim');});});},6500);}
 function kpos(n){return VW<VH?{x:VW*n.pu,y:VH*n.pv}:{x:VW*n.u,y:VH*n.v};}
 function heroPos(){var portrait=VW<VH;return{gx:VW*(portrait?.62:.5),gy:VH*(portrait?.72:.74),kx:VW*(portrait?.36:.36),ky:VH*(portrait?.68:.68)};}
 function kingdom(dt){drawCover(IM['bg-kingdom'],.58,.5);rays(T);ambientBubbles(dt);
@@ -264,12 +254,34 @@ function onTap(x,y){if(scene==='lagoon'){var sp=shellPos();if(Math.hypot(sp.x-x,
   else if(scene==='kingdom')kingdomTap(x,y);else if(scene==='transform'){sparkle(x,y,8);SFX.bubble();}}
 /* ---------------- loop ---------------- */
 var last=0;
-function frame(ts){var dt=Math.min(.05,(ts-last)/1000||0);last=ts;T+=dt;
-  ctx.setTransform(DPR*S,0,0,DPR*S,0,0);ctx.clearRect(0,0,VW,VH);
+function frame(ts){if(!running)return;var cur=A.getR();if(!cur||cur!==myR||cur.dead){running=false;try{speechSynthesis.cancel();}catch(e){}return;}
+  var dt=Math.min(.05,(ts-last)/1000||0);last=ts;T+=dt;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,VW,VH);
   try{if(scene==='lagoon')lagoon(dt);else if(scene==='transform')transform(dt);else if(scene==='swim')swim(dt);else if(scene==='kingdom')kingdom(dt);}catch(e){console.warn(e);}
-  stepP(dt);drawP();music(dt);
-  if(sayT>0){sayT-=dt;if(sayT<=0)sayEl.classList.remove('on');}
+  stepP(dt);drawP();
   requestAnimationFrame(frame);}
-loadAll(function(){var l=$('loader');l.style.opacity=0;setTimeout(function(){l.remove();},600);
-  var h=(location.hash||'').replace('#','');go(['lagoon','transform','swim','kingdom'].indexOf(h)>=0?h:'lagoon');requestAnimationFrame(frame);});
+var assetsReady=false,assetWait=[];
+function ensureAssets(fn){if(assetsReady)return fn();assetWait.push(fn);if(assetWait.length>1)return;loadAll(function(){assetsReady=true;var w=assetWait;assetWait=[];w.forEach(function(f){f();});});}
+var HUD='<canvas class="mmcv"></canvas>'+
+ '<div class="mmtop"><span class="mmchip" data-mm="cStar">⭐ 0/8</span><span class="mmchip" data-mm="cPearl">🫧 0/8</span></div>'+
+ '<div class="mmhint" data-mm="hint"></div><button class="mmact" data-mm="act"></button>'+
+ '<button class="mmdash" data-mm="dash" aria-label="انطلقي">💨<b>انطلقي</b></button><div class="mmflash" data-mm="flash"></div><div class="mmload" data-mm="load"><b>عالم الحوريات 🧜‍♀️</b><i><s></s></i></div>';
+ROOMS.mermaid={name:'عالم الحوريات',color:'url(img/thumbs/mermaid.jpg) center/cover',icon:'',bg:'<div class="mmroom" data-scene="loading">'+HUD+'</div>',tools:[],noCarousel:true,noWalk:true,noWander:true,
+  init:function(r){myR=r;running=false;root=A.scene().querySelector('.mmroom');cv=root.querySelector('.mmcv');ctx=cv.getContext('2d');sizeCanvas();bind();P.length=0;
+    ensureAssets(function(){if(myR!==r||r.dead)return;var l=$('load');if(l){l.style.opacity=0;A.later(function(){l.remove();},500);}
+      var h=(MM._start||'lagoon');MM._start=null;running=true;last=performance.now();go(h);requestAnimationFrame(frame);});}};
+ORDER.push('mermaid');
+/* menu card art */
+function deco(){var cs=document.querySelectorAll('#inner .card[data-room="mermaid"]');for(var i=0;i<cs.length;i++){var c=cs[i];if(c._v2m)continue;c._v2m=1;c.classList.add('v2card');var bg=c.querySelector('.cbg');if(bg)bg.style.background='url(img/thumbs/mermaid.jpg) center/cover';}}
+var menuEl=document.getElementById('menu');if(menuEl){deco();new MutationObserver(deco).observe(menuEl,{childList:true,subtree:true});}
+/* magic shell door inside the house: appears in the bathroom (water room) and opens the mermaid world */
+var stageEl=document.getElementById('stage');
+function door(){if(!stageEl||stageEl.dataset.screen!=='room'||stageEl.dataset.room!=='bath')return;var sc=A.scene();if(!sc||sc.querySelector('.mmdoor'))return;
+  var d=document.createElement('div');d.className='mmdoor';d.innerHTML='<img src="img/mermaid/conch.webp" alt="" draggable="false"><b>عالم الحوريات 🧜‍♀️</b>';sc.appendChild(d);
+  d.addEventListener('pointerdown',function(e){e.stopPropagation();});
+  d.addEventListener('click',function(e){e.stopPropagation();A.sfx.sparkle();say('صدفة سحرية! يلا نروح عالم الحوريات 🧜‍♀️','A magic shell! Let\u2019s go to the mermaid world!');A.later(function(){A.openRoom('mermaid');},700);});}
+if(stageEl)new MutationObserver(function(){setTimeout(door,60);}).observe(stageEl,{attributes:true,attributeFilter:['data-room','data-screen']});
+/* deep link: index.html#mermaid (also used by the old mermaid.html address) */
+var hh=(location.hash||'').replace('#','').split('/');
+if(hh[0]==='mermaid'){if(['lagoon','transform','swim','kingdom'].indexOf(hh[1])>=0)MM._start=hh[1];setTimeout(function(){A.openRoom('mermaid');},50);}
 })();
